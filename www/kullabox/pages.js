@@ -291,7 +291,7 @@ const MODEDESC = {
   client: 'Merr Wi-Fi dhe e jep me kabllo te pajisjet.',
 };
 async function pMode() {
-  return { html: `<h2>Konfigurimi i shpejtë</h2><div class="card"><div class="modes">${Object.entries(MODES).map(([k, v]) => `<label class="mode${k === mode ? ' sel' : ''}"><input type="radio" name="m" value="${k}" ${k === mode ? 'checked' : ''}><span class="mpic">${MODEPIC[k]}</span><b>${v}</b><small>${MODEDESC[k]}</small></label>`).join('')}</div>
+  return { html: `<h2>Konfigurimi i shpejtë</h2><div class="card"><div class="modes">${Object.entries(MODES).map(([k, v]) => `<label class="mode${k === mode ? ' sel cur' : ''}">${k === mode ? '<span class="curtag">Aktuale</span>' : ''}<input type="radio" name="m" value="${k}" ${k === mode ? 'checked' : ''}><span class="mpic">${MODEPIC[k]}</span><b>${v}</b><small>${MODEDESC[k]}</small></label>`).join('')}</div>
     <div class="row" style="margin-top:14px"><button class="btn" id="setmode">Ndrysho mënyrën</button></div>
     <p class="note">Ndryshimi i mënyrës ndryshon rrjetin: zbatohet me kthim automatik pas 90 s nëse faqja s'e konfirmon. Në AP/Zgjerues/Klient adresa e pajisjes merret nga ruteri kryesor.</p></div>`,
     bind: () => { $('#setmode').onclick = () => run(async () => { const m = document.querySelector('input[name=m]:checked').value; await modeSet(m); await K.apply(true); mode = m; }, 'Mënyra u ndryshua'); } };

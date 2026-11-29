@@ -68,8 +68,8 @@ const methods = {
 		call: function() {
 			const repo = trim(sh('uci -q get kullabox.main.repo').output);
 			if (!match(repo, /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/)) return { error: 'no repo' };
-			const r = sh(`uclient-fetch -q -T 20 -O - https://github.com/${repo}/releases/latest/download/latest.json 2>&1`);
-			let j; try { j = json(r.output); } catch (e) { return { error: 'no answer from the update server (' + trim(substr(r.output, 0, 160)) + ')' }; }
+			const r = sh(`uclient-fetch -q -T 20 -O - https://github.com/${repo}/releases/latest/download/latest.json 2>/tmp/kb-update.err`);
+			let j; try { j = json(r.output); } catch (e) { return { error: 'no answer from the update server (' + trim(substr((readfile('/tmp/kb-update.err') || '') + r.output, 0, 200)) + ')' }; }
 			return { current: trim(readfile('/etc/kullabox_version') || ''), latest: j.version, file: j.file, sha256: j.sha256, notes: j.notes };
 		}
 	},

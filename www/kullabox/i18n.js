@@ -120,7 +120,7 @@ const EN = {
   'Shkarko raportin': 'Download report', 'Interneti': 'Internet', 'Në rregull': 'OK', 'Problem': 'Problem', 'Shkëputur': 'Disconnected', 'S\'përdoret në këtë mënyrë': 'Not used in this mode',
   'Nise': 'Start', 'Shkarko': 'Download', 'Duke punuar…': 'Working…', 'Adresë e pavlefshme': 'Invalid address', 'Host i pavlefshëm': 'Invalid host',
   'Fikur (DMZ)': 'Off', 'Shqip': 'Albanian', 'English': 'English', 'Gjuha e ndërfaqes': 'Interface language',
-  'Ruaj': 'Save', 'Interneti vjen me kabllo te WAN; pajisja bën rrjetin e vet.': 'Internet comes by cable to WAN; the device makes its own network.',
+  'Ruaj': 'Save', 'Aktuale': 'Current', 'Interneti vjen me kabllo te WAN; pajisja bën rrjetin e vet.': 'Internet comes by cable to WAN; the device makes its own network.',
   'Lidhet me kabllo te ruteri kryesor dhe jep Wi-Fi.': 'Connects by cable to the main router and gives Wi-Fi.', 'Merr Wi-Fi nga ruteri kryesor dhe e zgjeron.': 'Takes Wi-Fi from the main router and extends it.',
   'Interneti vjen me Wi-Fi nga ofruesi; pajisja bën rrjetin e vet.': 'Internet comes over Wi-Fi from the provider; the device makes its own network.', 'Merr Wi-Fi dhe e jep me kabllo te pajisjet.': 'Takes Wi-Fi and gives it by cable to devices.',
   'Po kontrollohet…': 'Checking…', 'Kontrollo online': 'Check online', 'Shkarko përditësimin': 'Download update', 'Nga skedari': 'From file', 'Cilësimet e Wi-Fi': 'Wi-Fi Settings', 'WireGuard': 'WireGuard', 'Asnjë hyrje ende.': 'No entries yet.', 'Shtyp WPS te pajisja brenda 2 minutave': 'Press WPS on the device within 2 minutes',
