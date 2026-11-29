@@ -19,7 +19,7 @@ body{margin:0;color:var(--fg);font:15px/1.5 var(--f-body);-webkit-font-smoothing
 .top{position:sticky;top:0;z-index:4;padding-block:12px 6px}
 .top .in{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 16px;border-radius:var(--r)}
 .logo{font:700 21px var(--f-head);letter-spacing:-.3px;display:flex;align-items:center;gap:10px}
-.logo::before{content:"";width:28px;height:28px;border-radius:9px;background:linear-gradient(135deg,var(--brand-2),var(--brand));box-shadow:0 4px 12px rgba(242,107,29,.35)}
+.logo img{width:32px;height:32px;border-radius:10px;box-shadow:0 4px 12px rgba(242,107,29,.35)}
 #modename{color:var(--muted);font-size:13px}
 .tabs{padding-block:6px}
 .tabs .in{display:flex;gap:4px;overflow-x:auto;padding:5px;border-radius:var(--r)}

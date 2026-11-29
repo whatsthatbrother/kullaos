@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="KullaBox">
+  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffa24a"/><stop offset="1" stop-color="#ef5f14"/></linearGradient></defs>
+  <rect width="64" height="64" rx="16" fill="url(#g)"/>
+  <!-- the roof -->
+  <path d="M17 22 L32 11 L47 22 Z" fill="#fff"/>
+  <!-- the stone tower -->
+  <rect x="20" y="22" width="24" height="31" rx="1.5" fill="#fff"/>
+  <!-- the courses of stone -->
+  <path d="M20 30h24M20 38h24M20 46h24" stroke="#ef5f14" stroke-opacity=".22" stroke-width="1.2"/>
+  <!-- the small windows (frëngji) and the door -->
+  <rect x="25" y="25.5" width="3" height="5" rx="1.5" fill="#ef5f14"/><rect x="36" y="25.5" width="3" height="5" rx="1.5" fill="#ef5f14"/>
+  <rect x="30.5" y="33.5" width="3" height="5" rx="1.5" fill="#ef5f14"/>
+  <path d="M28.5 53v-6.5a3.5 3.5 0 0 1 7 0V53z" fill="#ef5f14"/>
+</svg>

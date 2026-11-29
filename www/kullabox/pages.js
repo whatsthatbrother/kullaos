@@ -113,6 +113,13 @@ const back = p => `<button class="back" data-back="${p}">← Kthehu</button>`;
 function go(p, s) { page = p; sub = s || null; render(); window.scrollTo(0, 0); }
 
 /* ---------------- pages ---------------- */
+// the ports with their link and the VLANs each one carries (status page)
+async function portsSummary() {
+  let g; try { g = await vlanGet(); } catch (e) { return ''; }
+  const inV = p => g.vlans.filter(v => v.ports[p.name]).map(v => `${v.vid}${v.ports[p.name] === 't' ? ' (tag)' : ''}`);
+  return `<h3>Portat dhe VLAN-et</h3><div class="ports">${g.ports.map(p => `<div class="port${p.up ? '' : ' down'}"><b>${esc(p.label)}</b><span class="led"></span>${esc(p.speed || (p.up ? 'lidhur' : 'pa kabllo'))}<div class="note" style="margin-top:4px">VLAN ${esc(inV(p).join(', ') || '–')}</div></div>`).join('')}</div>
+    <div class="row"><button class="btn ghost" data-sub-go="vlan">Ndrysho VLAN-et dhe portat</button></div>`;
+}
 async function pStatus() {
   const [board, info, ifs, mm] = await Promise.all([K.call('system', 'board'), K.call('system', 'info'), K.call('network.interface', 'dump'), Promise.resolve({})]);
   const I = n => (ifs.interface || []).find(i => i.interface === n) || {};
@@ -129,7 +136,8 @@ async function pStatus() {
   <div class="card"><h4>LAN</h4><dl class="kv"><dt>IP</dt><dd>${a4(lan) ? `${a4(lan).address}/${a4(lan).mask}` : '–'}</dd><dt>Pajisje të njohura</dt><dd>${Object.keys(hosts).length}</dd></dl></div>
   <div class="card"><h4>Sistemi</h4><dl class="kv"><dt>Mënyra</dt><dd>${MODES[mode]}</dd><dt>Modeli</dt><dd>${esc(board.model || '')}</dd><dt>Softueri</dt><dd>${esc(about.version || 'KullaBox')}${about.base ? ` (baza ${esc(about.base)})` : ''}</dd>
     <dt>Kernel</dt><dd>${esc(board.kernel || '')}</dd><dt>Ngarkesa</dt><dd>${((info.load || [0])[0] / 65536).toFixed(2)}</dd><dt>RAM</dt><dd>${used}% e ${Math.round((mem.total || 0) / 1048576)} MB</dd>
-    <dt>Ndezur prej</dt><dd>${up(info.uptime || 0)}</dd></dl></div></div>`;
+    <dt>Ndezur prej</dt><dd>${up(info.uptime || 0)}</dd></dl></div></div>
+  ${await portsSummary()}`;
 }
 async function pForm(key, fields, opts = {}) {
   const f = await uciForm(fields, opts);
@@ -388,6 +396,7 @@ async function render() {
     const r = await pageFor(page, sub);
     m.innerHTML = (sub ? back(page) : '') + r.html;
     m.querySelectorAll('[data-sub]').forEach(b => b.onclick = () => go(page, b.dataset.sub));
+    m.querySelectorAll('[data-sub-go]').forEach(b => b.onclick = () => go('avancuara', b.dataset.subGo));
     m.querySelectorAll('[data-back]').forEach(b => b.onclick = () => go(b.dataset.back));
     m.querySelectorAll('input[type=checkbox]').forEach(c => c.addEventListener('change', () => { const s = c.parentElement.querySelector('span'); if (s) s.textContent = c.checked ? 'Ndezur' : 'Fikur'; }));
     if (r.bind) r.bind();
