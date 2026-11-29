@@ -24,9 +24,6 @@ const FORMS = {
     { l: 'MTU', p: 'network.wan.mtu', t: 'num', ph: '1500' },
     { l: 'Emri i hostit', p: 'network.wan.hostname', t: 'text', ph: 'opsionale' },
     { l: 'Klonimi i MAC', p: 'network.wan.macaddr', t: 'text', ph: 'aa:bb:cc:dd:ee:ff' }],
-  lan: () => [
-    { l: 'Adresa IP', p: 'network.lan.ipaddr', t: 'text', check: ip4, help: 'Pas ndryshimit hape faqen te adresa e re.' },
-    { l: 'Maska', p: 'network.lan.netmask', t: 'text', check: ip4 }],
   dhcp: () => [
     { l: 'Serveri DHCP', p: 'dhcp.lan.ignore', t: 'bool', inv: true, def: '0' },
     { l: 'Fillimi (numri)', p: 'dhcp.lan.start', t: 'num', def: '100' },
@@ -57,7 +54,8 @@ function wifiFields(r, b) {
   const ch = b === '2.4G' ? [['auto', 'Automatik'], '1', '6', '11'] : [['auto', 'Automatik'], '36', '40', '44', '48', '149', '153', '157', '161'];
   const hm = b === '2.4G' ? [['HE20', '20 MHz'], ['HE40', '40 MHz']] : [['HE80', '80 MHz'], ['HE160', '160 MHz'], ['HE40', '40 MHz'], ['HE20', '20 MHz']];
   return [
-    { l: 'Ndezur', p: `wireless.radio${r}.disabled`, t: 'bool', inv: true, def: '0' },
+    { l: 'Brezi i ndezur', p: `wireless.radio${r}.disabled`, t: 'bool', inv: true, def: '0' },
+    { l: 'Rrjeti Wi-Fi i ndezur', p: `wireless.default_radio${r}.disabled`, t: 'bool', inv: true, def: '0' },
     { l: 'SSID', p: `wireless.default_radio${r}.ssid`, t: 'text' },
     { l: 'Enkriptimi', p: `wireless.default_radio${r}.encryption`, t: 'sel', o: ENC },
     { l: 'Fjalëkalimi', p: `wireless.default_radio${r}.key`, t: 'pass', check: v => v ? pw(v) : '' },
@@ -312,6 +310,14 @@ async function pageFor(p, s) {
   if (s === 'vlan') return pVlan();
   if (s === 'wisp' || s === 'uplink') return pScan(s);
   if (s === 'acct') return pAcct();
+  if (s === 'lan') {
+    const net = await K.get('network'); const a = lanAddr(net.lan || {});
+    return { html: `<h2>LAN</h2><div class="card"><div class="form"><label for="li">Adresa IP</label><div><input id="li" value="${esc(a.ip)}"></div>
+      <label for="lm">Maska</label><div><input id="lm" value="${esc(a.mask)}"><div class="note">Pas ndryshimit hape faqen te adresa e re; ndryshimi kthehet vetë pas 90 s nëse s'konfirmohet.</div></div>
+      <span></span><div><button class="btn" id="save">Ruaj dhe zbato</button></div></div></div>`,
+      bind: () => { $('#save').onclick = () => run(async () => {
+        const ip = $('#li').value.trim(), m = $('#lm').value.trim(); if (ip4(ip)) throw new Error(ip4(ip)); if (ip4(m)) throw new Error('Maska: ' + ip4(m));
+        await K.set('network', 'lan', { ipaddr: [`${ip}/${maskToPfx(m)}`] }); await K.del('network', 'lan', 'netmask').catch(() => {}); await K.apply(true); }, 'LAN u ruajt'); } }; }
   if (s === 'dmz') { const ip = await dmzGet(); return { html: `<h2>DMZ</h2><div class="card"><div class="form"><label for="dmz">IP e hostit DMZ</label><div><input id="dmz" value="${esc(ip)}" placeholder="bosh = fikur"><div class="note">Të gjitha portat nga interneti shkojnë te kjo pajisje.</div></div><span></span><div><button class="btn" id="save">Ruaj dhe zbato</button></div></div></div>`,
     bind: () => { $('#save').onclick = () => run(async () => { const v = $('#dmz').value.trim(); if (v && ip4(v)) throw new Error(ip4(v)); await dmzSet(v); await K.apply(); }, 'DMZ u ruajt'); } }; }
   if (['reboot', 'reset', 'backup', 'firmware'].includes(s)) return pAction(s);

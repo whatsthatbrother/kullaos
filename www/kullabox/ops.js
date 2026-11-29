@@ -5,6 +5,15 @@ const ETH = [['wan', 'WAN'], ['lan1', 'LAN 1'], ['lan2', 'LAN 2'], ['lan3', 'LAN
 const WIFI = [['default_radio0', 'Wi-Fi 2.4'], ['default_radio1', 'Wi-Fi 5']];
 const BR = 'br-lan';
 const byType = (all, t) => Object.values(all).filter(s => s['.type'] === t).sort((a, b) => a['.index'] - b['.index']);
+// OpenWrt 25.12 keeps the LAN address as a list of CIDR ("192.168.1.1/24"); older configs as ipaddr + netmask
+const pfxToMask = n => { const m = n <= 0 ? 0 : (0xffffffff << (32 - Math.min(32, n))) >>> 0; return [24, 16, 8, 0].map(sh => (m >>> sh) & 255).join('.'); };
+function lanAddr(s) {
+  const v = Array.isArray(s.ipaddr) ? s.ipaddr[0] : s.ipaddr || '';
+  if (v.includes('/')) { const [ip, n] = v.split('/'); return { ip, mask: pfxToMask(+n), prefix: +n }; }
+  const mask = s.netmask || '255.255.255.0';
+  return { ip: v, mask, prefix: mask.split('.').reduce((a, o) => a + (+o).toString(2).split('1').length - 1, 0) };
+}
+const maskToPfx = m => m.split('.').reduce((a, o) => a + (+o).toString(2).split('1').length - 1, 0);
 const asList = v => Array.isArray(v) ? v : (v ? String(v).split(/\s+/) : []);
 
 async function brDevice(net) { return byType(net, 'device').find(d => d.name === BR); }
@@ -74,7 +83,8 @@ async function modeSet(m) {
   await K.set('network', 'wan', { disabled: m === 'router' ? '0' : '1' });
   await K.set('network', 'wan6', { disabled: m === 'router' ? '0' : '1' });
   await K.set('network', 'lan', m === 'ap' || m === 'client' || m === 'ext'
-    ? { proto: 'dhcp' } : { proto: 'static', ipaddr: (net.lan && net.lan.ipaddr) || '192.168.10.1', netmask: '255.255.255.0' });
+    ? { proto: 'dhcp' } : { proto: 'static', ipaddr: [`${(net.lan && lanAddr(net.lan).ip) || '192.168.10.1'}/${(net.lan && lanAddr(net.lan).prefix) || 24}`] });
+  if (router) await K.del('network', 'lan', 'netmask').catch(() => {});
   await K.set('dhcp', 'lan', { ignore: router ? '0' : '1' });
   if (!router && sta && m === 'ap') await K.del('wireless', 'kb_sta');
   if (m === 'router' && sta) await K.del('wireless', 'kb_sta');

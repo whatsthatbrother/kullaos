@@ -15,13 +15,13 @@ CONF = {
         "loopback": {".type": "interface", "device": "lo", "proto": "static", "ipaddr": "127.0.0.1", "netmask": "255.0.0.0"},
         "globals": {".type": "globals", "ula_prefix": "fd12:3456:789a::/48"},
         "cfg030f15": {".type": "device", "name": "br-lan", "type": "bridge", "ports": ["lan1", "lan2", "lan3"]},
-        "lan": {".type": "interface", "device": "br-lan", "proto": "static", "ipaddr": "192.168.1.1", "netmask": "255.255.255.0", "ip6assign": "60"},
+        "lan": {".type": "interface", "device": "br-lan", "proto": "static", "ipaddr": ["192.168.1.1/24"], "ip6assign": "60"},
         "wan": {".type": "interface", "device": "wan", "proto": "dhcp"},
         "wan6": {".type": "interface", "device": "wan", "proto": "dhcpv6"},
     },
     "wireless": {
         "radio0": {".type": "wifi-device", "type": "mac80211", "path": "platform/soc/18000000.wifi", "band": "2g", "channel": "1", "htmode": "HE20", "disabled": "0", "country": "XK"},
-        "default_radio0": {".type": "wifi-iface", "device": "radio0", "network": "lan", "mode": "ap", "ssid": "OpenWrt", "encryption": "none"},
+        "default_radio0": {".type": "wifi-iface", "device": "radio0", "network": "lan", "mode": "ap", "ssid": "OpenWrt", "encryption": "none", "disabled": "1"},
         "radio1": {".type": "wifi-device", "type": "mac80211", "path": "platform/soc/18000000.wifi+1", "band": "5g", "channel": "36", "htmode": "HE80", "disabled": "0", "country": "XK"},
         "default_radio1": {".type": "wifi-iface", "device": "radio1", "network": "lan", "mode": "ap", "ssid": "OpenWrt", "encryption": "none"},
     },
@@ -137,9 +137,9 @@ def call(sid, obj, method, p):
     if obj == "system" and method == "reboot":
         return [0]
     if obj == "network.interface" and method == "dump":
-        lan = view("network")["lan"]
+        lan = view("network")["lan"]; ip = lan.get("ipaddr", "192.168.1.1"); ip = (ip[0] if isinstance(ip, list) else ip).split("/")[0]
         return [0, {"interface": [
-            {"interface": "lan", "up": True, "proto": lan.get("proto"), "ipv4-address": [{"address": lan.get("ipaddr", "192.168.1.1"), "mask": 24}], "route": []},
+            {"interface": "lan", "up": True, "proto": lan.get("proto"), "ipv4-address": [{"address": ip, "mask": 24}], "route": []},
             {"interface": "wan", "up": True, "proto": view("network")["wan"].get("proto"), "ipv4-address": [{"address": "192.168.0.10", "mask": 24}],
              "route": [{"target": "0.0.0.0", "mask": 0, "nexthop": "192.168.0.1"}], "dns-server": ["192.168.0.1"]}]}]
     if obj == "network.device" and method == "status":
