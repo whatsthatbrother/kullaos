@@ -1,0 +1,24 @@
+{
+	"kullabox": {
+		"description": "KullaBox UI: settings through uci, status, scans and a few commands",
+		"read": {
+			"ubus": {
+				"system": [ "board", "info" ], "network.interface": [ "dump" ], "network.device": [ "status" ],
+				"iwinfo": [ "devices", "info", "scan", "assoclist" ], "luci-rpc": [ "getHostHints", "getDHCPLeases" ],
+				"uci": [ "get", "state", "changes", "configs" ], "file": [ "exec" ]
+			},
+			"uci": [ "*" ],
+			"file": {
+				"/bin/ping": [ "exec" ], "/usr/bin/traceroute": [ "exec" ], "/usr/bin/nslookup": [ "exec" ], "/sbin/logread": [ "exec" ]
+			}
+		},
+		"write": {
+			"ubus": {
+				"uci": [ "set", "add", "delete", "rename", "order", "apply", "confirm", "rollback", "commit", "revert" ],
+				"system": [ "reboot" ], "luci": [ "setPassword" ], "file": [ "exec" ]
+			},
+			"uci": [ "*" ],
+			"file": { "/sbin/jffs2reset": [ "exec" ] }
+		}
+	}
+}

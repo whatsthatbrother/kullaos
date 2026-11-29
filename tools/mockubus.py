@@ -1,0 +1,195 @@
+"""A stand-in for OpenWrt's uhttpd + rpcd on this PC, to try the KullaBox UI without the device.
+
+It serves www/ and answers /ubus JSON-RPC: session login, uci (get/set/add/delete/changes/apply/confirm with
+staged changes, as rpcd keeps them), system board/info, network.interface dump, network.device status,
+iwinfo devices/scan, luci-rpc, luci setPassword and file exec (canned output). The configs start as OpenWrt
+25.12's defaults for the Cudy WR3000 v1. Nothing leaves this PC.
+
+    python tools/mockubus.py [port]        (password of root: "admin")
+"""
+import copy, http.server, json, os, sys, time, uuid
+
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "www")
+CONF = {
+    "network": {
+        "loopback": {".type": "interface", "device": "lo", "proto": "static", "ipaddr": "127.0.0.1", "netmask": "255.0.0.0"},
+        "globals": {".type": "globals", "ula_prefix": "fd12:3456:789a::/48"},
+        "cfg030f15": {".type": "device", "name": "br-lan", "type": "bridge", "ports": ["lan1", "lan2", "lan3"]},
+        "lan": {".type": "interface", "device": "br-lan", "proto": "static", "ipaddr": "192.168.1.1", "netmask": "255.255.255.0", "ip6assign": "60"},
+        "wan": {".type": "interface", "device": "wan", "proto": "dhcp"},
+        "wan6": {".type": "interface", "device": "wan", "proto": "dhcpv6"},
+    },
+    "wireless": {
+        "radio0": {".type": "wifi-device", "type": "mac80211", "path": "platform/soc/18000000.wifi", "band": "2g", "channel": "1", "htmode": "HE20", "disabled": "0", "country": "XK"},
+        "default_radio0": {".type": "wifi-iface", "device": "radio0", "network": "lan", "mode": "ap", "ssid": "OpenWrt", "encryption": "none"},
+        "radio1": {".type": "wifi-device", "type": "mac80211", "path": "platform/soc/18000000.wifi+1", "band": "5g", "channel": "36", "htmode": "HE80", "disabled": "0", "country": "XK"},
+        "default_radio1": {".type": "wifi-iface", "device": "radio1", "network": "lan", "mode": "ap", "ssid": "OpenWrt", "encryption": "none"},
+    },
+    "dhcp": {
+        "cfg01411c": {".type": "dnsmasq", "domainneeded": "1", "localise_queries": "1", "rebind_protection": "1", "local": "/lan/", "domain": "lan"},
+        "lan": {".type": "dhcp", "interface": "lan", "start": "100", "limit": "150", "leasetime": "12h"},
+        "wan": {".type": "dhcp", "interface": "wan", "ignore": "1"},
+    },
+    "firewall": {
+        "cfg01e63d": {".type": "defaults", "input": "REJECT", "output": "ACCEPT", "forward": "REJECT", "synflood_protect": "1"},
+        "cfg02dc81": {".type": "zone", "name": "lan", "network": ["lan"], "input": "ACCEPT", "output": "ACCEPT", "forward": "ACCEPT"},
+        "cfg03dc81": {".type": "zone", "name": "wan", "network": ["wan", "wan6"], "input": "REJECT", "output": "ACCEPT", "forward": "REJECT", "masq": "1", "mtu_fix": "1"},
+        "cfg04ad58": {".type": "forwarding", "src": "lan", "dest": "wan"},
+    },
+    "system": {
+        "cfg01e48a": {".type": "system", "hostname": "OpenWrt", "timezone": "UTC", "zonename": "UTC", "ttylogin": "0", "log_size": "128"},
+        "ntp": {".type": "timeserver", "enabled": "1", "enable_server": "0", "server": ["0.openwrt.pool.ntp.org", "1.openwrt.pool.ntp.org"]},
+    },
+    "upnpd": {"config": {".type": "upnpd", "enabled": "0", "download": "1024", "upload": "512"}},
+    "ddns": {"myddns_ipv4": {".type": "service", "enabled": "0", "service_name": "no-ip.com", "lookup_host": "", "check_interval": "10"}},
+    "etherwake": {"setup": {".type": "etherwake", "pathes": "/usr/bin/etherwake"}},
+    "uhttpd": {"main": {".type": "uhttpd", "listen_http": ["0.0.0.0:80"], "listen_https": ["0.0.0.0:443"], "redirect_https": "0"}},
+    "kullabox": {"main": {".type": "kullabox", "mode": "router"}},
+}
+SESS = {}
+STAGED = {}   # config -> [ops]; applied on uci.apply
+LOG = []
+
+
+def indexed(conf):
+    out = {}
+    for i, (name, s) in enumerate(conf.items()):
+        v = dict(s); v[".name"] = name; v[".index"] = i; v[".anonymous"] = name.startswith("cfg")
+        out[name] = v
+    return out
+
+
+def view(config):
+    """The config with staged changes on top (as uci get shows them in the session)."""
+    c = copy.deepcopy(CONF.get(config, {}))
+    for op in STAGED.get(config, []):
+        kind = op[0]
+        if kind == "set":
+            _, sec, vals = op
+            c.setdefault(sec, {".type": "?"}).update(vals)
+        elif kind == "add":
+            _, sec, typ, vals = op
+            c[sec] = dict(vals, **{".type": typ})
+        elif kind == "del":
+            _, sec, opt = op
+            if opt:
+                c.get(sec, {}).pop(opt, None)
+            else:
+                c.pop(sec, None)
+    return c
+
+
+def uci(method, p):
+    cfg = p.get("config")
+    if method == "configs":
+        return {"configs": list(CONF)}
+    if method in ("get", "state"):
+        c = view(cfg)
+        if cfg not in CONF and cfg not in STAGED:
+            return 4
+        if p.get("section"):
+            s = indexed(c).get(p["section"])
+            if s is None:
+                return 4
+            return {"value": s.get(p["option"])} if p.get("option") else {"values": s}
+        return {"values": indexed(c)}
+    if method == "set":
+        STAGED.setdefault(cfg, []).append(("set", p["section"], p.get("values", {})))
+        return {}
+    if method == "add":
+        name = p.get("name") or "cfg" + uuid.uuid4().hex[:6]
+        STAGED.setdefault(cfg, []).append(("add", name, p["type"], p.get("values", {})))
+        return {"section": name}
+    if method == "delete":
+        STAGED.setdefault(cfg, []).append(("del", p["section"], p.get("option")))
+        return {}
+    if method == "changes":
+        return {"changes": {k: [list(map(str, o[:2])) for o in v] for k, v in STAGED.items() if v}}
+    if method in ("apply", "commit"):
+        for k in list(STAGED):
+            CONF[k] = view(k)
+        LOG.append("apply rollback=%s: %s" % (p.get("rollback"), ", ".join(STAGED)))
+        STAGED.clear()
+        return {}
+    if method in ("confirm", "rollback", "revert"):
+        return {}
+    return 3
+
+
+def call(sid, obj, method, p):
+    if obj == "session" and method == "login":
+        if p.get("username") == "root" and p.get("password") == "admin":
+            s = uuid.uuid4().hex; SESS[s] = time.time()
+            return [0, {"ubus_rpc_session": s, "timeout": 300}]
+        return [6]
+    if sid not in SESS:
+        return [6]
+    if obj == "session" and method == "destroy":
+        SESS.pop(sid, None); return [0]
+    if obj == "uci":
+        r = uci(method, p)
+        return [r] if isinstance(r, int) else [0, r]
+    if obj == "system" and method == "board":
+        return [0, {"model": "Cudy WR3000 v1", "board_name": "cudy,wr3000-v1", "kernel": "6.12.112", "hostname": "OpenWrt",
+                    "release": {"distribution": "OpenWrt", "version": "25.12.6", "description": "OpenWrt 25.12.6"}}]
+    if obj == "system" and method == "info":
+        return [0, {"uptime": 273600, "load": [12000, 9000, 8000], "memory": {"total": 249937920, "available": 172000000}}]
+    if obj == "system" and method == "reboot":
+        return [0]
+    if obj == "network.interface" and method == "dump":
+        lan = view("network")["lan"]
+        return [0, {"interface": [
+            {"interface": "lan", "up": True, "proto": lan.get("proto"), "ipv4-address": [{"address": lan.get("ipaddr", "192.168.1.1"), "mask": 24}], "route": []},
+            {"interface": "wan", "up": True, "proto": view("network")["wan"].get("proto"), "ipv4-address": [{"address": "192.168.0.10", "mask": 24}],
+             "route": [{"target": "0.0.0.0", "mask": 0, "nexthop": "192.168.0.1"}], "dns-server": ["192.168.0.1"]}]}]
+    if obj == "network.device" and method == "status":
+        up = p.get("name") in ("wan", "lan1")
+        return [0, {"carrier": up, "speed": "1000F" if up else "-1F"}]
+    if obj == "iwinfo" and method == "devices":
+        return [0, {"devices": ["phy0-ap0", "phy1-ap0"]}]
+    if obj == "iwinfo" and method == "scan":
+        return [0, {"results": [
+            {"ssid": "Fqinji-5G", "bssid": "C8:3A:35:00:00:7E", "channel": 44, "signal": -77, "encryption": {"enabled": True, "wpa": [2], "authentication": ["psk"]}},
+            {"ssid": "OfruesiWiFi", "bssid": "A4:2B:B0:00:00:11", "channel": 36, "signal": -58, "encryption": {"enabled": True, "wpa": [2, 3], "authentication": ["psk", "sae"]}},
+            {"ssid": "Kafe", "bssid": "F0:9F:C2:00:00:02", "channel": 149, "signal": -82, "encryption": {"enabled": False}}]}]
+    if obj == "luci-rpc" and method == "getHostHints":
+        return [0, {"AA:BB:CC:00:00:01": {"ipaddrs": ["192.168.1.100"], "name": "pajisja-1"}, "AA:BB:CC:00:00:02": {"ipaddrs": ["192.168.1.101"]}}]
+    if obj == "luci" and method == "setPassword":
+        return [0, {"result": True}]
+    if obj == "file" and method == "exec":
+        cmd = p.get("command"); a = p.get("params", [])
+        out = {"/bin/ping": "PING %s: 56 data bytes\n64 bytes from %s: seq=0 ttl=117 time=8.1 ms\n\n--- ping statistics ---\n4 packets transmitted, 4 packets received, 0%% packet loss" % (a[-1:] * 2 or ("?", "?")),
+               "/sbin/logread": "Sun Nov 29 12:00:00 2026 daemon.info hostapd: phy1-ap0: AP-ENABLED\n"}.get(cmd, "ok (simulim)")
+        return [0, {"code": 0, "stdout": out}]
+    return [3]
+
+
+class H(http.server.SimpleHTTPRequestHandler):
+    def __init__(self, *a, **k):
+        super().__init__(*a, directory=ROOT, **k)
+
+    def do_POST(self):
+        if self.path != "/ubus":
+            self.send_error(404); return
+        req = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+        sid, obj, method, params = req["params"]
+        res = {"jsonrpc": "2.0", "id": req.get("id"), "result": call(sid, obj, method, params or {})}
+        b = json.dumps(res).encode()
+        self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+
+    def do_GET(self):
+        if self.path == "/__state":
+            b = json.dumps({"conf": CONF, "log": LOG}, indent=1).encode()
+            self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(b); return
+        if self.path == "/":
+            self.path = "/kullabox/"
+        return super().do_GET()
+
+    def log_message(self, *a):
+        pass
+
+
+if __name__ == "__main__":
+    port = int(sys.argv[1]) if len(sys.argv) > 1 else 18300
+    print("KullaBox simulation on http://127.0.0.1:%d/  (root / admin)" % port, flush=True)
+    http.server.ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()

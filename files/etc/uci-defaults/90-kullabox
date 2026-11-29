@@ -1,0 +1,11 @@
+#!/bin/sh
+# KullaBox: the start page opens the KullaBox UI (LuCI stays at /cgi-bin/luci); its own setting: the mode.
+cat > /www/index.html <<'HTML'
+<!doctype html><meta http-equiv="refresh" content="0; url=/kullabox/"><a href="/kullabox/">KullaBox</a>
+HTML
+[ -f /etc/config/kullabox ] || { touch /etc/config/kullabox; uci set kullabox.main=kullabox; uci set kullabox.main.mode=router; uci commit kullabox; }
+# root logs in with the KullaBox rights as well
+uci -q add_list rpcd.@login[0].read='kullabox'
+uci -q add_list rpcd.@login[0].write='kullabox'
+uci commit rpcd
+exit 0
