@@ -10,13 +10,21 @@ function sh(cmd) {
 	return { code: p.close(), output: out };
 }
 // latest.json of the update repo, fetched to a file (two tries); { j } or { err } with uclient-fetch's own message
+// The latest release through api.github.com (github.com itself may be unreachable from the router):
+// release JSON -> latest.json asset (Accept: octet-stream redirects to release-assets.githubusercontent.com).
+// Returns { j, bin } (bin = API URL of the image asset) or { err }.
+const OCTET = "--header='Accept: application/octet-stream'";
 function fetchLatest(repo) {
 	let err = '';
 	for (let i = 0; i < 2; i++) {
-		unlink('/tmp/kb-latest.json');
-		const r = sh(`uclient-fetch -T 20 -O /tmp/kb-latest.json https://github.com/${repo}/releases/latest/download/latest.json 2>&1`);
-		const t = readfile('/tmp/kb-latest.json') || '';
-		try { return { j: json(t) }; } catch (e) { err = trim(r.output) || ('exit ' + r.code); }
+		unlink('/tmp/kb-release.json'); unlink('/tmp/kb-latest.json');
+		const r = sh(`uclient-fetch -T 20 -O /tmp/kb-release.json https://api.github.com/repos/${repo}/releases/latest 2>&1`);
+		let rel; try { rel = json(readfile('/tmp/kb-release.json') || ''); } catch (e) { err = 'api: ' + (trim(r.output) || 'exit ' + r.code); continue; }
+		let lj, bins = {};
+		for (let a in (rel.assets || [])) { if (a.name == 'latest.json') lj = a.url; else bins[a.name] = a.url; }
+		if (!lj) return { err: 'release without latest.json' };
+		const r2 = sh(`uclient-fetch -T 20 ${OCTET} -O /tmp/kb-latest.json ${lj} 2>&1`);
+		try { const j = json(readfile('/tmp/kb-latest.json') || ''); return { j: j, bin: bins[j.file] }; } catch (e) { err = 'latest.json: ' + (trim(r2.output) || 'exit ' + r2.code); }
 	}
 	return { err: substr(err, -200) };
 }
@@ -109,7 +117,8 @@ const methods = {
 			const f = fetchLatest(repo); if (f.err) return { valid: false, error: f.err }; const j = f.j;
 			if (!match(j.file || '', /^[A-Za-z0-9_.-]+\.bin$/) || !match(j.sha256 || '', /^[0-9a-f]{64}$/)) return { valid: false, error: 'bad release' };
 			unlink('/tmp/firmware.bin');
-			const r = sh(`uclient-fetch -q -T 120 -O /tmp/firmware.bin https://github.com/${repo}/releases/latest/download/${j.file} 2>&1`);
+			if (!match(f.bin || '', /^https:\/\/api\.github\.com\/repos\/[A-Za-z0-9_.\/-]+$/)) return { valid: false, error: 'image not in release' };
+			const r = sh(`uclient-fetch -q -T 120 ${OCTET} -O /tmp/firmware.bin ${f.bin} 2>&1`);
 			if (r.code != 0) return { valid: false, error: r.output };
 			if (trim(sh("sha256sum /tmp/firmware.bin | cut -d' ' -f1").output) != j.sha256) { unlink('/tmp/firmware.bin'); return { valid: false, error: 'checksum mismatch' }; }
 			const t = sh('sysupgrade -T /tmp/firmware.bin 2>&1');
