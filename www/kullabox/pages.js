@@ -108,7 +108,7 @@ const DIAG = [['ping', 'Ping', 'check'], ['traceroute', 'Traceroute', 'route'], 
 const TITLE = Object.fromEntries([...GEN, ...Object.values(ADV).flat(), ...DIAG].map(x => [x[0], x[1]]));
 
 const tabsFor = () => [['gjendja', 'Gjendja e sistemit'], ['shpejt', 'Konfigurimi i shpejtë'], ['cilesimet', 'Cilësimet e përgjithshme'], ['avancuara', 'Cilësimet e avancuara'], ['diagnostike', 'Mjetet e diagnostikës']];
-const tiles = list => `<div class="icons">${list.filter(x => (x[3] || ALL).includes(mode)).map(([k, l, ic, , nw]) => `<button class="tile${nw ? ' new' : ''}" data-sub="${k}">${nw ? '<span class="pill newp tag">e re</span>' : ''}<span class="ic">${ICON(ic)}</span>${l}</button>`).join('')}</div>`;
+const tiles = list => `<div class="icons">${list.filter(x => (x[3] || ALL).includes(mode)).map(([k, l, ic, , nw, no]) => `<button class="tile${nw ? ' new' : ''}${no ? ' no' : ''}" data-sub="${k}">${nw ? '<span class="pill newp tag">e re</span>' : ''}<span class="ic">${ICON(ic)}</span>${l}</button>`).join('')}</div>`;
 const back = p => `<button class="back" data-back="${p}">← Kthehu</button>`;
 function go(p, s) { page = p; sub = s || null; render(); window.scrollTo(0, 0); }
 

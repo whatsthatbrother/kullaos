@@ -45,8 +45,11 @@ CONF = {
     "etherwake": {"setup": {".type": "etherwake", "pathes": "/usr/bin/etherwake"}},
     "uhttpd": {"main": {".type": "uhttpd", "listen_http": ["0.0.0.0:80"], "listen_https": ["0.0.0.0:443"], "redirect_https": "0"}},
     "kullabox": {"main": {".type": "kullabox", "mode": "router"}},
+    "openvpn": {},
 }
 SESS = {}
+CRON = {}
+NFT = {}
 STAGED = {}   # config -> [ops]; applied on uci.apply
 LOG = []
 
@@ -165,9 +168,24 @@ def call(sid, obj, method, p):
             return [0, {"valid": True, "size": 11010326, "output": ""}]
         if method in ("upgrade", "restore"):
             return [0, {"result": True}]
+        if method == "cronGet":
+            return [0, {"jobs": CRON}]
+        if method == "cronSet":
+            CRON.pop(p["name"], None)
+            if p.get("lines"):
+                CRON[p["name"]] = " / ".join(p["lines"])
+            return [0, {"result": True}]
+        if method == "nftSet":
+            NFT[p["name"]] = p.get("rules", ""); return [0, {"result": True}]
+        if method == "nftGet":
+            return [0, {"rules": NFT.get(p.get("name"), "")}]
+        if method in ("ledSet", "setTime", "wps"):
+            return [0, {"result": True}]
+        if method == "online":
+            return [0, {"log": "2026-11-29 17:00 online 1.1.1.1"}]
     if obj == "file" and method == "exec":
         cmd = p.get("command"); a = p.get("params", [])
-        out = {"/bin/ping": "PING %s: 56 data bytes\n64 bytes from %s: seq=0 ttl=117 time=8.1 ms\n\n--- ping statistics ---\n4 packets transmitted, 4 packets received, 0%% packet loss" % (a[-1:] * 2 or ("?", "?")),
+        out = {"/bin/ping": "PING %s: 56 data bytes\n64 bytes from %s: seq=0 ttl=117 time=8.1 ms\n\n--- ping statistics ---\n4 packets transmitted, 4 packets received, 0%% packet loss" % tuple((a[-1:] or ["?"]) * 2),
                "/sbin/logread": "Sun Nov 29 12:00:00 2026 daemon.info hostapd: phy1-ap0: AP-ENABLED\n"}.get(cmd, "ok (simulim)")
         return [0, {"code": 0, "stdout": out}]
     return [3]
@@ -188,7 +206,7 @@ class H(http.server.SimpleHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/__state":
-            b = json.dumps({"conf": CONF, "log": LOG}, indent=1).encode()
+            b = json.dumps({"conf": CONF, "log": LOG, "cron": CRON, "nft": NFT}, indent=1).encode()
             self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(b); return
         if self.path == "/":
             self.path = "/kullabox/"

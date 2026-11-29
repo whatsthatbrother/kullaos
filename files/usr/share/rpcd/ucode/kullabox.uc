@@ -69,6 +69,83 @@ const methods = {
 			return { result: true };
 		}
 	},
+	// timed jobs of KullaBox (Wi-Fi schedule, timed reboot, online detection): lines marked "#kb:<name>" in root's crontab
+	cronGet: {
+		call: function() {
+			const out = {};
+			for (let l in split(readfile('/etc/crontabs/root') || '', '\n')) { const m = match(l, /^(.*) #kb:([a-z0-9_-]+)$/); if (m) out[m[2]] = m[1]; }
+			return { jobs: out };
+		}
+	},
+	cronSet: {
+		args: { name: '', lines: [] },
+		call: function(req) {
+			const name = req.args.name;
+			if (!match(name, /^[a-z0-9_-]+$/)) return { result: false, error: 'bad name' };
+			const keep = filter(split(readfile('/etc/crontabs/root') || '', '\n'), l => l != '' && !match(l, regexp(' #kb:' + name + '$')));
+			for (let l in (req.args.lines || [])) {
+				// only "m h dom mon dow command" with the commands KullaBox uses
+				if (!match(l, /^[0-9*\/,-]+ [0-9*\/,-]+ \* \* [0-9*,-]+ (wifi (up|down)|reboot|\/usr\/libexec\/kullabox-online)$/)) return { result: false, error: 'bad line: ' + l };
+				push(keep, l + ' #kb:' + name);
+			}
+			writefile('/etc/crontabs/root', join('\n', keep) + '\n');
+			sh('/etc/init.d/cron enable; /etc/init.d/cron restart');
+			return { result: true };
+		}
+	},
+	// extra nftables rules of KullaBox (TTL, per-device speed limits), in a file fw4 includes
+	nftSet: {
+		args: { name: '', rules: '' },
+		call: function(req) {
+			const name = req.args.name, path = '/etc/nftables.d/50-kullabox-' + name + '.nft';
+			if (!match(name, /^(ttl|qos)$/)) return { result: false, error: 'bad name' };
+			if (!length(req.args.rules)) { unlink(path); }
+			else {
+				writefile('/tmp/kb-nft-test.nft', 'table inet kbtest {\n' + req.args.rules + '\n}\n');
+				const t = sh('nft -c -f /tmp/kb-nft-test.nft 2>&1'); unlink('/tmp/kb-nft-test.nft');
+				if (t.code != 0) return { result: false, error: t.output };
+				writefile(path, req.args.rules + '\n');
+			}
+			sh('/etc/init.d/firewall reload >/dev/null 2>&1');
+			return { result: true };
+		}
+	},
+	nftGet: {
+		args: { name: '' },
+		call: function(req) { return { rules: match(req.args.name, /^(ttl|qos)$/) ? (readfile('/etc/nftables.d/50-kullabox-' + req.args.name + '.nft') || '') : '' }; }
+	},
+	// the LEDs: all on (their normal triggers) or all off
+	ledSet: {
+		args: { on: true },
+		call: function(req) {
+			for (let d in split(trim(sh('ls /sys/class/leds').output), '\n')) {
+				if (!d) continue;
+				if (req.args.on) sh(`/etc/init.d/led restart >/dev/null 2>&1`);
+				else { writefile(`/sys/class/leds/${d}/trigger`, 'none'); writefile(`/sys/class/leds/${d}/brightness`, '0'); }
+			}
+			return { result: true };
+		}
+	},
+	// the clock, set by hand (when there is no internet time)
+	setTime: {
+		args: { time: '' },
+		call: function(req) {
+			if (!match(req.args.time, /^\d{4}-\d\d-\d\d \d\d:\d\d(:\d\d)?$/)) return { result: false };
+			return { result: sh(`date -s ${q(req.args.time)} >/dev/null 2>&1`).code == 0 };
+		}
+	},
+	// WPS push button on every access point that has it switched on
+	wps: {
+		call: function() {
+			let n = 0;
+			for (let o in split(trim(sh("ubus list 'hostapd.*'").output), '\n')) if (o && sh(`ubus call ${o} wps_start`).code == 0) n++;
+			return { result: n > 0, started: n };
+		}
+	},
+	// online detection: the last results of /usr/libexec/kullabox-online
+	online: {
+		call: function() { return { log: readfile('/tmp/kullabox-online.log') || '' }; }
+	},
 	// the system as KullaBox shows it (no OpenWrt name)
 	about: {
 		call: function() {

@@ -29,9 +29,12 @@
 					"exec"
 				],
 				"kullabox": [
-					"hosts",
 					"about",
-					"firmwareCheck"
+					"cronGet",
+					"firmwareCheck",
+					"hosts",
+					"nftGet",
+					"online"
 				]
 			},
 			"uci": [
@@ -76,9 +79,14 @@
 					"exec"
 				],
 				"kullabox": [
+					"cronSet",
+					"ledSet",
+					"nftSet",
+					"restore",
 					"setPassword",
+					"setTime",
 					"upgrade",
-					"restore"
+					"wps"
 				]
 			},
 			"uci": [
@@ -92,6 +100,9 @@
 					"write"
 				],
 				"/tmp/backup.tar.gz": [
+					"write"
+				],
+				"/etc/openvpn/kullabox.ovpn": [
 					"write"
 				]
 			},
