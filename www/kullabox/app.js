@@ -31,7 +31,8 @@ const K = {
   async changes() { return (await K.call('uci', 'changes', {})).changes || {}; },
   // apply everything staged; with rollback the device returns to the old state unless confirmed in time
   async apply(rollback = false, timeout = 90) {
-    await K.call('uci', 'apply', { rollback, timeout });
+    // nothing changed: uci answers 5 (no data), which is fine
+    try { await K.call('uci', 'apply', { rollback, timeout }); } catch (e) { if (/gabim 5$/.test(e.message)) return; throw e; }
     if (!rollback) return;
     for (let i = 0; i < 20; i++) {
       await sleep(3000);

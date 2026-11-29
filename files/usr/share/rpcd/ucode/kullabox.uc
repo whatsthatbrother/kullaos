@@ -212,6 +212,27 @@ const methods = {
 			return { result: true };
 		}
 	},
+	// health for the status page: CPU and Wi-Fi temperatures (°C), storage of the settings partition (KB), conntrack
+	health: {
+		call: function() {
+			const num = p => { const v = trim(readfile(p) || ''); return v != '' ? +v : null; };
+			let cpu = null;
+			for (let z in split(trim(sh('ls -d /sys/class/thermal/thermal_zone* 2>/dev/null').output), '\n')) {
+				const t = num(z + '/temp'); if (t != null && (cpu == null || t / 1000 > cpu)) cpu = t / 1000;
+			}
+			const wifi = [];
+			for (let phy in split(trim(sh('ls /sys/class/ieee80211 2>/dev/null').output), '\n')) {
+				if (!phy) continue;
+				const f = trim(sh(`ls /sys/class/ieee80211/${phy}/hwmon*/temp1_input 2>/dev/null | head -1`).output);
+				const band = phy == 'phy0' ? '2.4 GHz' : '5 GHz';
+				const t = f ? num(f) : null;
+				push(wifi, { band: band, temp: t != null ? t / 1000 : null });
+			}
+			const df = split(trim(sh("df -k /overlay 2>/dev/null | tail -1").output), /\s+/);
+			return { cpu: cpu, wifi: wifi, storage: { total: +(df[1] || 0), used: +(df[2] || 0) },
+				conntrack: { count: num('/proc/sys/net/netfilter/nf_conntrack_count') || 0, max: num('/proc/sys/net/netfilter/nf_conntrack_max') || 0 } };
+		}
+	},
 	// the clock, set by hand (when there is no internet time)
 	setTime: {
 		args: { time: '' },

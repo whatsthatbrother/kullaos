@@ -131,7 +131,8 @@ async function statusMore() {
   return `<div class="grid" style="margin-top:14px">
     <div class="card"><h4>Wi-Fi</h4><dl class="kv"><dt>2.4 GHz</dt><dd>${on('default_radio0') ? `${esc(w('default_radio0').ssid)} · ${band('radio0')} klientë` : '<span class="pill offp">Fikur</span>'}</dd>
       <dt>5 GHz</dt><dd>${on('default_radio1') ? `${esc(w('default_radio1').ssid)} · ${band('radio1')} klientë` : '<span class="pill offp">Fikur</span>'}</dd>
-      <dt>Mysafirët</dt><dd>${on('kb_guest0') || on('kb_guest1') ? '<span class="pill ok">Ndezur</span>' : '<span class="pill offp">Fikur</span>'}</dd></dl></div>
+      <dt>Mysafirët</dt><dd>${on('kb_guest0') || on('kb_guest1') ? '<span class="pill ok">Ndezur</span>' : '<span class="pill offp">Fikur</span>'}</dd></dl>
+      <div class="row" style="margin-top:10px"><button class="btn ghost" data-sub-go="clients" data-go-p="cilesimet">Klientët Wi-Fi</button></div></div>
     <div class="card"><h4>IPv6 · VPN</h4><dl class="kv"><dt>IPv6</dt><dd>${a6.length ? esc(a6.join(', ')) : '–'}</dd>
       <dt>Serveri WireGuard</dt><dd>${net.wg0 && net.wg0.disabled !== '1' ? `<span class="pill ok">Ndezur</span> · ${peers} klientë` : '<span class="pill offp">Fikur</span>'}</dd>
       <dt>Klienti VPN</dt><dd>${(net.wgc && net.wgc.disabled !== '1') || (net.vpnc && net.vpnc.disabled !== '1') ? '<span class="pill ok">Ndezur</span>' : '<span class="pill offp">Fikur</span>'}</dd></dl></div>
@@ -176,6 +177,20 @@ async function panelHtml() {
   window.__panelT = setInterval(async () => { if (!document.querySelector('.panel')) { clearInterval(window.__panelT); return; } try { panelPaint(await panelState()); } catch (e) { /* keep last */ } }, 5000);
   return `<div class="card devpanel">${panelSvg()}<div class="pinfos">${PANEL_PORTS.map(n => `<div class="pinfo" data-port="${n}"></div>`).join('')}</div></div>`;
 }
+// Health: temperatures (CPU, each Wi-Fi radio), RAM, storage, connections
+async function healthCard(ramPct) {
+  let h = {}; try { h = await K.plugin('health'); } catch (e) { return ''; }
+  const bar = (pct, warn = 80) => `<span class="hbar"><i style="width:${Math.min(100, pct)}%" class="${pct >= warn ? 'hot' : ''}"></i></span>`;
+  const temp = t => t == null ? '–' : `<span class="pill ${t >= 85 ? 'bad' : t >= 70 ? 'warnp' : 'ok'}">${t.toFixed(0)} °C</span>`;
+  const st = h.storage || {}, stPct = st.total ? Math.round(100 * st.used / st.total) : 0;
+  const ct = h.conntrack || {}, ctPct = ct.max ? Math.round(100 * ct.count / ct.max) : 0;
+  return `<div class="card"><h4>Shëndeti</h4><dl class="kv">
+    <dt>CPU</dt><dd>${temp(h.cpu)}</dd>
+    ${(h.wifi || []).map(w => `<dt>Wi-Fi ${esc(w.band)}</dt><dd>${temp(w.temp)}</dd>`).join('')}
+    <dt>RAM</dt><dd>${bar(ramPct)} ${ramPct}%</dd>
+    <dt>Hapësira</dt><dd>${bar(stPct)} ${(st.used / 1024).toFixed(1)} / ${(st.total / 1024).toFixed(1)} MB</dd>
+    <dt>Lidhjet</dt><dd>${bar(ctPct)} ${ct.count || 0} / ${ct.max || 0}</dd></dl></div>`;
+}
 async function portsSummary() {
   let g; try { g = await vlanGet(); } catch (e) { return ''; }
   const inV = p => g.vlans.filter(v => v.ports[p.name]).map(v => `${v.vid}${v.ports[p.name] === 't' ? ' (tag)' : ''}`);
@@ -198,9 +213,9 @@ async function pStatus() {
   <div class="card"><h4>LAN</h4><dl class="kv"><dt>IP</dt><dd>${a4(lan) ? `${a4(lan).address}/${a4(lan).mask}` : '–'}</dd><dt>Pajisje të njohura</dt><dd>${Object.keys(hosts).length}</dd></dl></div>
   <div class="card"><h4>Sistemi</h4><dl class="kv"><dt>Mënyra</dt><dd>${MODES[mode]}</dd><dt>Modeli</dt><dd>${esc(board.model || '')}</dd><dt>Softueri</dt><dd>${esc(about.version || 'KullaBox')}</dd>
    <dt>Ngarkesa</dt><dd>${((info.load || [0])[0] / 65536).toFixed(2)}</dd><dt>RAM</dt><dd>${used}% e ${Math.round((mem.total || 0) / 1048576)} MB</dd>
-    <dt>Ndezur prej</dt><dd>${up(info.uptime || 0)}</dd></dl></div></div>
-  ${await statusMore()}
-  ${await portsSummary()}`;
+    <dt>Ndezur prej</dt><dd>${up(info.uptime || 0)}</dd></dl></div>
+  ${await healthCard(used)}</div>
+  ${await statusMore()}`;
 }
 async function pForm(key, fields, opts = {}) {
   const f = await uciForm(fields, opts);
@@ -411,8 +426,8 @@ async function pBackup() {
     <div class="card"><h4>Rikthim</h4><p class="note">Zgjidh një backup të KullaBox-it; pajisja i merr cilësimet dhe riniset.</p><input id="rf" type="file" accept=".tar.gz,.tgz"><div class="row" style="margin-top:10px"><button class="btn" id="rs">Rikthe dhe rinis</button></div></div></div>`,
     bind: () => {
       $('#bk').onclick = () => run(async () => {
-        const fd = new FormData(); fd.append('sessionid', K.sid);
-        const r = await fetch('/cgi-bin/cgi-backup', { method: 'POST', body: fd });
+        // cgi-backup reads a urlencoded body (as LuCI sends it), not multipart
+        const r = await fetch('/cgi-bin/cgi-backup', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ sessionid: K.sid }) });
         if (!r.ok) throw new Error(`Backup-i dështoi (${r.status})`);
         const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob());
         a.download = `kullabox-backup-${new Date().toISOString().slice(0, 10)}.tar.gz`; a.click();
@@ -529,7 +544,7 @@ async function render() {
     m.innerHTML = (sub ? back(page, (window.GROUP_OF || {})[sub]) : '') + r.html;
     m.querySelectorAll('[data-sub]').forEach(b => b.onclick = () => go(page, b.dataset.sub));
     m.querySelectorAll('[data-needmode]').forEach(b => b.onclick = () => toast(`Kjo faqe është vetëm në mënyrën ${MODES[b.dataset.needmode]}. Mënyra ndryshohet te Konfigurimi i shpejtë.`));
-    m.querySelectorAll('[data-sub-go]').forEach(b => b.onclick = () => go('avancuara', b.dataset.subGo));
+    m.querySelectorAll('[data-sub-go]').forEach(b => b.onclick = () => go(b.dataset.goP || 'avancuara', b.dataset.subGo));
     m.querySelectorAll('[data-back]').forEach(b => b.onclick = () => go(b.dataset.back, b.dataset.backsub || null));
     m.querySelectorAll('input[type=checkbox]').forEach(c => c.addEventListener('change', () => { const s = c.parentElement.querySelector('span'); if (s) s.textContent = c.checked ? 'Ndezur' : 'Fikur'; }));
     if (r.bind) r.bind();
