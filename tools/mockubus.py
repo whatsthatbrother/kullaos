@@ -175,6 +175,8 @@ def call(sid, obj, method, p):
             return [0, {"result": 8 <= len(p.get("password", "")) <= 64}]
         if method == "firmwareCheck":
             return [0, {"valid": True, "size": 11010326, "output": ""}]
+        if method == "seenDiag":
+            return [0, {"load": "already loaded", "entries": 0}]
         if method == "health":
             return [0, {"cpu": 52.3, "wifi": [{"band": "2.4 GHz", "temp": 47.0}, {"band": "5 GHz", "temp": 58.0}], "storage": {"total": 81920, "used": 2310}, "conntrack": {"count": 214, "max": 15360}}]
         if method == "changelog":

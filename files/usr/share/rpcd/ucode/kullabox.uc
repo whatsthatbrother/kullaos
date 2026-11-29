@@ -56,6 +56,23 @@ const methods = {
 		}
 	},
 	// the devices the router knows: DHCP leases and the ARP table
+	// the Wi-Fi client IP table: (re)load it if missing, and say what the kernel has
+	seenDiag: {
+		call: function() {
+			let load = '';
+			if (sh('nft list table bridge kb_seen >/dev/null 2>&1').code != 0) load = trim(sh('nft -f /etc/kb-seen.nft 2>&1').output) || 'loaded now';
+			const set = sh('nft list set bridge kb_seen seen 2>&1').output;
+			return {
+				load: load || 'already loaded',
+				entries: length(match(set, /expires/g) || []) || length(split(set, ',')) - 1,
+				set: substr(trim(set), 0, 600),
+				modules: trim(sh("lsmod | grep -E 'nft_meta_bridge|nf_tables|bridge' | cut -d' ' -f1 | tr '\\n' ' '").output),
+				bridger: trim(sh('pgrep -x bridger >/dev/null && echo running || echo no').output),
+				ports: trim(sh("ls /sys/class/net/br-lan/brif 2>/dev/null | tr '\\n' ' '").output),
+				init: trim(sh('ls /etc/rc.d/ 2>/dev/null | grep kb-seen').output) || 'not enabled'
+			};
+		}
+	},
 	hosts: {
 		call: function() {
 			const out = {};

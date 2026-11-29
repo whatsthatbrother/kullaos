@@ -282,6 +282,8 @@ const FEAT = {
   },
   // ---------------- Wi-Fi clients: details, disconnect, block ----------------
   async clients() {
+    // make sure the client IP table is loaded before reading the hosts
+    const seen = await K.plugin('seenDiag').catch(e => ({ error: e.message }));
     const [wl, hostsR] = await Promise.all([K.get('wireless'), K.plugin('hosts').catch(() => ({}))]);
     const hosts = hostsR.hosts || {};
     // the access points: their hostapd objects are named hostapd.<ifname>
@@ -305,6 +307,7 @@ const FEAT = {
         <td>${c.bytes ? `${mb(c.bytes.tx || 0)} / ${mb(c.bytes.rx || 0)}` : '–'}</td><td>${c.connected_time ? dur(c.connected_time) : '–'}</td><td>${std(c)}</td>
         <td class="row" style="gap:6px"><button class="btn ghost" data-kick="${r.dev}|${r.mac}">Shkëpute</button><button class="btn ghost" data-block="${r.mac}">Blloko</button></td></tr>`; }).join('')
       : '<tr><td colspan="10" class="note">Asnjë klient Wi-Fi i lidhur.</td></tr>'}</table></div>
+      ${rows.length && rows.every(r => !(hosts[r.mac] || {}).ip) ? `<details style="margin-top:12px"><summary class="note">IP-të s'shihen ende: diagnoza</summary><pre>${esc(Object.entries(seen).map(([k, v]) => `${k}: ${v}`).join('\n'))}</pre></details>` : ''}
       <h4 style="margin-top:18px">Të bllokuarit</h4>${blocked.length ? `<div class="scroll"><table><tr><th>MAC</th><th>Pajisja</th><th></th></tr>${blocked.map(m => `<tr><td>${esc(m)}</td><td>${esc((hosts[m] || {}).name || '–')}</td><td><button class="btn ghost" data-unblock="${esc(m)}">Zhblloko</button></td></tr>`).join('')}</table></div>` : '<p class="note">Asnjë pajisje e bllokuar.</p>'}
       <div class="row" style="margin-top:12px"><input id="bm" placeholder="aa:bb:cc:dd:ee:ff" style="max-width:220px"><button class="btn ghost" id="badd">Blloko MAC</button><button class="btn ghost" id="cref">Rifresko</button></div></div>`,
       bind: () => {
