@@ -7,11 +7,11 @@ table bridge kb_seen {
 		timeout 2h
 		size 1024
 	}
-	chain fwd {
+	chain kb_forward {
 		type filter hook forward priority 0; policy accept;
 		iifname "phy*" ether type ip ip saddr != 0.0.0.0 add @seen { ether saddr . ip saddr }
 	}
-	chain inp {
+	chain kb_input {
 		type filter hook input priority 0; policy accept;
 		iifname "phy*" ether type ip ip saddr != 0.0.0.0 add @seen { ether saddr . ip saddr }
 	}
