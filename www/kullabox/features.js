@@ -123,16 +123,46 @@ const FEAT = {
   async ipv6() {
     const [net, dh] = await Promise.all([K.get('network'), K.get('dhcp')]);
     const w6 = net.wan6 || {}, l = dh.lan || {};
-    const mode = w6.disabled === '1' ? 'off' : l.ra === 'relay' ? 'relay' : 'dynamic';
-    return { html: `<h2>IPv6</h2><div class="card">${form([field('Lloji', sel('v6', [['dynamic', 'Dinamik (SLAAC/DHCPv6)'], ['relay', 'Relay'], ['off', 'Fikur']], mode), 'Dinamik: ruteri merr një prefiks nga ofruesi dhe ua ndan pajisjeve. Relay: e kalon IPv6 të ofruesit te LAN-i.')])}</div>`,
+    const mode = w6.disabled === '1' ? 'off' : w6.proto === 'static' ? 'static' : l.ra === 'relay' ? (w6.kb_pass === '1' ? 'pass' : 'relay') : 'dynamic';
+    return { html: `<h2>IPv6</h2><div class="card">${form([field('Lloji', sel('v6', [['dynamic', 'Dinamik (SLAAC/DHCPv6)'], ['relay', 'Relay'], ['pass', 'Passthrough'], ['static', 'Statik'], ['off', 'Fikur']], mode), 'Dinamik: ruteri merr një prefiks nga ofruesi dhe ua ndan pajisjeve. Relay/Passthrough: e kalon IPv6 të ofruesit te LAN-i. 464XLAT, MAP-E dhe DS-Lite duan paketa që s\'janë në imazh.'),
+      field('Adresa (Statik)', inp('v6a', asList(w6.ip6addr)[0] || '', '2001:db8::2/64')), field('Gateway (Statik)', inp('v6g', w6.ip6gw || '', '2001:db8::1')), field('Prefiksi për LAN (Statik)', inp('v6p', w6.ip6prefix || '', '2001:db8:1::/56'))])}</div>`,
       bind: () => { $('#save').onclick = () => run(async () => {
-        const m = $('#v6').value;
-        await K.set('network', 'wan6', { disabled: m === 'off' ? '1' : '0', proto: 'dhcpv6' });
+        let m = $('#v6').value; const pass = m === 'pass'; if (pass) m = 'relay';
+        if (m === 'static') { const a = $('#v6a').value.trim(), g = $('#v6g').value.trim(); if (!/^[0-9a-f:]+\/\d+$/i.test(a) || !/^[0-9a-f:]+$/i.test(g)) throw new Error('Adresa dhe gateway IPv6 duhen'); await K.set('network', 'wan6', { disabled: '0', proto: 'static', ip6addr: [a], ip6gw: g, ip6prefix: $('#v6p').value.trim() ? [$('#v6p').value.trim()] : [] }); }
+        else await K.set('network', 'wan6', { disabled: m === 'off' ? '1' : '0', proto: 'dhcpv6', kb_pass: pass ? '1' : '0' });
         await K.set('dhcp', 'lan', m === 'relay' ? { ra: 'relay', dhcpv6: 'relay', ndp: 'relay' } : m === 'off' ? { ra: 'disabled', dhcpv6: 'disabled' } : { ra: 'server', dhcpv6: 'server' });
         if (m === 'relay') { if (!dh.wan6) await K.add('dhcp', 'dhcp', { interface: 'wan6', master: '1', ra: 'relay', dhcpv6: 'relay', ndp: 'relay' }, 'wan6'); else await K.set('dhcp', 'wan6', { master: '1', ra: 'relay', dhcpv6: 'relay', ndp: 'relay' }); }
         else if (dh.wan6) await K.del('dhcp', 'wan6');
         await K.apply(true);
       }, 'IPv6 u ruajt'); } };
+  },
+  // ---------------- IGMP (snooping on the bridge, proxy from the internet to the LAN) ----------------
+  async igmp() {
+    const [net, ip] = await Promise.all([K.get('network'), K.get('igmpproxy').catch(() => ({}))]);
+    const br = byType(net, 'device').find(d => d.name === 'br-lan') || {}; const px = byType(ip, 'igmpproxy')[0];
+    return { html: `<h2>IGMP</h2><div class="card">${form([field('IGMP snooping', cb('is', br.igmp_snooping === '1'), 'Multicast-i (p.sh. IPTV) shkon vetëm te portat që e kërkojnë.'), field('IGMP proxy', cb('ip', !!px && byType(ip, 'phyint').length > 0 && (px.kb_on !== '0')), 'Kalon multicast-in e ofruesit (IPTV) nga interneti te LAN-i.'), field('Versioni', sel('iv', [['', 'Pa kufizim'], ['2', 'v2'], ['3', 'v3']], br.multicast_querier || ''))])}</div>`,
+      bind: () => { $('#save').onclick = () => run(async () => {
+        await K.set('network', br['.name'], { igmp_snooping: $('#is').checked ? '1' : '0', ...($('#iv').value ? { multicast_igmp_version: $('#iv').value } : {}) });
+        for (const s of Object.values(ip).filter(x => x['.type'] === 'phyint' || x['.type'] === 'igmpproxy')) await K.del('igmpproxy', s['.name']);
+        if ($('#ip').checked) { await K.add('igmpproxy', 'igmpproxy', { quickleave: '1', kb_on: '1' }); await K.add('igmpproxy', 'phyint', { network: 'wan', zone: 'wan', direction: 'upstream', altnet: ['0.0.0.0/0'] }); await K.add('igmpproxy', 'phyint', { network: 'lan', zone: 'lan', direction: 'downstream' }); }
+        await K.apply();
+      }, 'IGMP u ruajt'); } };
+  },
+  // ---------------- Wake on LAN: wake now, or on a schedule ----------------
+  async wol() {
+    const ew = await K.get('etherwake').catch(() => ({})); const t = byType(ew, 'target'); const j = (await K.plugin('cronGet')).jobs || {};
+    return { html: `<h2>Wake on LAN</h2><div class="card"><div class="scroll"><table><tr><th>Emri</th><th>MAC</th><th>Orari</th><th></th></tr>${t.length ? t.map(x => `<tr><td>${esc(x.name || '')}</td><td>${esc(x.mac)}</td><td>${esc(j['wol_' + x['.name']] ? j['wol_' + x['.name']].split(' ').slice(0, 5).join(' ') : '–')}</td><td class="row" style="gap:6px"><button class="btn ghost" data-wake="${esc(x.mac)}">Zgjoje tani</button><button class="btn ghost" data-rm="${x['.name']}">Hiq</button></td></tr>`).join('') : '<tr><td colspan="4" class="note">Asnjë pajisje.</td></tr>'}</table></div>
+      <h4 style="margin-top:16px">Shto pajisje</h4>${form([field('Emri', inp('wn', '', 'PC i zyrës')), field('MAC', inp('wm', '', 'aa:bb:cc:dd:ee:ff')), field('Zgjoje me orar në', inp('wt', '', 'bosh = pa orar, p.sh. 07:30')), field('Ditët', days('wd', ['mon', 'tue', 'wed', 'thu', 'fri']))], 'Shto', 'wadd')}</div>`,
+      bind: () => {
+        document.querySelectorAll('[data-wake]').forEach(b => b.onclick = () => run(async () => { await exec('/usr/bin/etherwake', ['-b', '-i', 'br-lan', b.dataset.wake]); }, 'Paketa e zgjimit u dërgua'));
+        document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => run(async () => { await K.plugin('cronSet', { name: 'wol_' + b.dataset.rm, lines: [] }); await K.del('etherwake', b.dataset.rm); await K.apply(); }, 'U hoq'));
+        $('#wadd').onclick = () => run(async () => {
+          const m = $('#wm').value.trim().toLowerCase(), t = $('#wt').value.trim(), ds = daysOf('wd');
+          if (!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(m)) throw new Error('MAC e pavlefshme'); if (t && hhmm(t)) throw new Error('Ora duhet HH:MM');
+          const n = `kbwol${Date.now().toString(36)}`; await K.add('etherwake', 'target', { name: $('#wn').value.trim() || m, mac: m, enabled: '1' }, n); await K.apply();
+          if (t) { const [h, mi] = t.split(':').map(Number); const r = await K.plugin('cronSet', { name: 'wol_' + n, lines: [`${mi} ${h} * * ${dowList(ds.length ? ds : DAYS.map(d => d[0]))} etherwake -b -i br-lan ${m}`] }); if (!r.result) throw new Error(r.error); }
+        }, 'Pajisja u shtua');
+      } };
   },
   // ---------------- IPTV/VLAN (Cudy: the ISP's VLAN on the internet port) ----------------
   async iptv() {
@@ -165,6 +195,7 @@ const FEAT = {
   async admin() {
     const [uh, fw] = await Promise.all([K.get('uhttpd'), K.get('firewall')]); const r = byType(fw, 'rule').find(x => x.name === 'KB-Remote-Admin');
     return { html: `<h2>Administrimi</h2><div class="card">${form([field('Vetëm HTTPS', cb('ah', (uh.main || {}).redirect_https === '1')),
+      field('Menaxherët lokalë', `<textarea id="am" rows="3" style="max-width:360px" placeholder="bosh = të gjitha pajisjet">${esc(byType(fw, 'rule').filter(x => x.name === 'KB-Admin-MAC').map(x => x.src_mac).join('\n'))}</textarea>`, 'Vetëm këto MAC (një për rresht) hapin KullaBox-in dhe SSH-në. Shto patjetër MAC-un e kësaj pajisjeje.'),
       field('Qasja nga interneti', cb('ar', r && r.enabled !== '0'), 'Lejon hapjen e KullaBox-it nga jashtë (HTTPS). Mbaje fikur nëse s\'të duhet.'), field('Porta e jashtme', inp('ap', r ? r.src_dport : '8443', '', 'number')), field('Vetëm nga IP', inp('ai', r ? r.src_ip || '' : '', 'bosh = nga kudo'))])}</div>`,
       bind: () => { $('#save').onclick = () => run(async () => {
         await K.set('uhttpd', 'main', { redirect_https: $('#ah').checked ? '1' : '0' });
@@ -172,7 +203,11 @@ const FEAT = {
         for (const x of byType(fw, 'redirect').filter(x => x.name === 'KB-Remote-Admin')) await K.del('firewall', x['.name']);
         if (r) await K.del('firewall', r['.name']);
         if (on) { const v = { name: 'KB-Remote-Admin', src: 'wan', proto: ['tcp'], src_dport: String(p), dest_port: '443', target: 'DNAT' }; if (ip) v.src_ip = ip; await K.add('firewall', 'redirect', v); await K.add('firewall', 'rule', { name: 'KB-Remote-Admin', src: 'wan', proto: ['tcp'], dest_port: '443', target: 'ACCEPT', ...(ip ? { src_ip: ip } : {}) }); }
-        await K.apply();
+        for (const x of byType(fw, 'rule').filter(x => x.name === 'KB-Admin-MAC' || x.name === 'KB-Admin-Other')) await K.del('firewall', x['.name']);
+        const macs = $('#am').value.split(/[\s,]+/).map(x => x.trim().toLowerCase()).filter(Boolean);
+        for (const m of macs) if (!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(m)) throw new Error(`MAC e pavlefshme: ${m}`);
+        if (macs.length) { for (const m of macs) await K.add('firewall', 'rule', { name: 'KB-Admin-MAC', src: 'lan', src_mac: m, proto: ['tcp'], dest_port: '22 80 443', target: 'ACCEPT' }); await K.add('firewall', 'rule', { name: 'KB-Admin-Other', src: 'lan', proto: ['tcp'], dest_port: '22 80 443', target: 'REJECT' }); }
+        await K.apply(macs.length > 0);
       }, 'Administrimi u ruajt'); } };
   },
   // ---------------- System time (zone, NTP, by hand) ----------------
@@ -202,7 +237,8 @@ const FEAT = {
     let net = false; try { net = /bytes from/.test(await exec('/bin/ping', ['-c', '2', '-W', '2', '1.1.1.1'])); } catch (e) { /* no ping */ }
     const wifiOn = ['default_radio0', 'default_radio1'].filter(s => wl[s] && wl[s].disabled !== '1').length;
     const row = (l, ok, t) => `<dt>${l}</dt><dd><span class="pill ${ok ? 'ok' : 'offp'}">${t}</span></dd>`;
-    return card('Diagnoza', `<dl class="kv">${row('Interneti', net, net ? 'Në rregull' : 'Pa lidhje')}${row('WAN', !RT.includes(mode) || (wan && wan.up), RT.includes(mode) ? (wan && wan.up ? 'Lidhur' : 'Shkëputur') : 'S\'përdoret në këtë mënyrë')}${row('LAN', lan && lan.up, lan && lan.up ? 'Në rregull' : 'Problem')}${row('Wi-Fi', wifiOn > 0, `${wifiOn} rrjete të ndezura`)}${row('Pajisjet', true, `${Object.keys(h.hosts || {}).length} të njohura`)}</dl>`);
+    window._diag = { time: new Date().toISOString(), internet: net, wan: wan && wan.up, lan: lan && lan.up, wifi: wifiOn, hosts: Object.keys(h.hosts || {}).length };
+    return card('Diagnoza', `<div class="row" style="margin-bottom:12px"><button class="btn ghost" onclick="downloadReport()">Shkarko raportin</button></div><dl class="kv">${row('Interneti', net, net ? 'Në rregull' : 'Pa lidhje')}${row('WAN', !RT.includes(mode) || (wan && wan.up), RT.includes(mode) ? (wan && wan.up ? 'Lidhur' : 'Shkëputur') : 'S\'përdoret në këtë mënyrë')}${row('LAN', lan && lan.up, lan && lan.up ? 'Në rregull' : 'Problem')}${row('Wi-Fi', wifiOn > 0, `${wifiOn} rrjete të ndezura`)}${row('Pajisjet', true, `${Object.keys(h.hosts || {}).length} të njohura`)}</dl>`);
   },
   // ---------------- other VPN types: L2TP / PPTP client; OpenVPN client from a .ovpn file ----------------
   async vpn2() {
@@ -215,7 +251,7 @@ const FEAT = {
           const on = $('#ve').checked, val = { proto: $('#vt').value, server: $('#vs').value.trim(), username: $('#vu').value.trim(), disabled: on ? '0' : '1', defaultroute: '0', peerdns: '0' };
           if (on && (!val.server || !val.username)) throw new Error('Plotëso serverin dhe përdoruesin'); if ($('#vp').value) val.password = $('#vp').value;
           if (net.vpnc) await K.set('network', 'vpnc', val); else await K.add('network', 'interface', val, 'vpnc');
-          const fw = await K.get('firewall'); const wz = byType(fw, 'zone').find(z => z.name === 'wan'); if (wz && !asList(wz.network).includes('vpnc')) await K.set('firewall', wz['.name'], { network: [...asList(wz.network), 'vpnc'] });
+          await vpnZone('vpnc');
           await K.apply();
         }, 'Klienti VPN u ruajt');
         $('#osave').onclick = () => run(async () => { const f = $('#of').files[0]; if (!f) throw new Error('Zgjidh skedarin .ovpn'); await upload(f, '/etc/openvpn/kullabox.ovpn'); const ov = await K.get('openvpn').catch(() => ({})); const val = { enabled: '1', config: '/etc/openvpn/kullabox.ovpn' }; if (ov.kullabox) await K.set('openvpn', 'kullabox', val); else await K.add('openvpn', 'openvpn', val, 'kullabox'); await K.apply(); }, 'OpenVPN u ndez');
@@ -242,6 +278,14 @@ const FEAT = {
   portal: async () => card('Captive Portal', `<span class="pill offp">S'është ende</span><p class="note">${NOPKG}</p>`),
   lang: async () => card('Gjuha', `<p>Shqip</p><p class="note">KullaBox është tash vetëm në shqip.</p>`),
 };
+// a report for support: the diagnosis, the system and the log, as one text file
+async function downloadReport() {
+  try {
+    const [b, i, log] = await Promise.all([K.call('system', 'board'), K.call('system', 'info'), exec('/sbin/logread', ['-l', '500'])]);
+    const txt = `KullaBox - raporti\n${new Date().toString()}\n\nDiagnoza: ${JSON.stringify(window._diag || {})}\nPajisja: ${JSON.stringify(b)}\nSistemi: ${JSON.stringify(i)}\n\nRegjistri:\n${log}`;
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'text/plain' })); a.download = `kullabox-raporti-${new Date().toISOString().slice(0, 10)}.txt`; a.click();
+  } catch (e) { toast(e.message); }
+}
 // dnsmasq: the domains of the domain filter and of the parental web filter, blocked for the whole network
 async function domainsApply() {
   const kb = await K.get('kullabox').catch(() => ({}));

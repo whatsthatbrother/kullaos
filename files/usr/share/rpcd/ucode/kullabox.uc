@@ -85,7 +85,7 @@ const methods = {
 			const keep = filter(split(readfile('/etc/crontabs/root') || '', '\n'), l => l != '' && !match(l, regexp(' #kb:' + name + '$')));
 			for (let l in (req.args.lines || [])) {
 				// only "m h dom mon dow command" with the commands KullaBox uses
-				if (!match(l, /^[0-9*\/,-]+ [0-9*\/,-]+ \* \* [0-9*,-]+ (wifi (up|down)|reboot|\/usr\/libexec\/kullabox-online)$/)) return { result: false, error: 'bad line: ' + l };
+				if (!match(l, /^[0-9*\/,-]+ [0-9*\/,-]+ \* \* [0-9*,-]+ (wifi (up|down)|reboot|\/usr\/libexec\/kullabox-online|etherwake -b -i br-lan [0-9a-f:]{17})$/)) return { result: false, error: 'bad line: ' + l };
 				push(keep, l + ' #kb:' + name);
 			}
 			writefile('/etc/crontabs/root', join('\n', keep) + '\n');

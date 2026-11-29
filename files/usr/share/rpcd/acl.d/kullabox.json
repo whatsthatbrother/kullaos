@@ -104,6 +104,9 @@
 				],
 				"/etc/openvpn/kullabox.ovpn": [
 					"write"
+				],
+				"/usr/bin/etherwake": [
+					"exec"
 				]
 			},
 			"cgi-io": [

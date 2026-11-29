@@ -52,7 +52,8 @@ const FORMS = {
 };
 function wifiFields(r, b) {
   const ch = b === '2.4G' ? [['auto', 'Automatik'], '1', '6', '11'] : [['auto', 'Automatik'], '36', '40', '44', '48', '149', '153', '157', '161'];
-  const hm = b === '2.4G' ? [['HE20', '20 MHz'], ['HE40', '40 MHz']] : [['HE80', '80 MHz'], ['HE160', '160 MHz'], ['HE40', '40 MHz'], ['HE20', '20 MHz']];
+  const hm = b === '2.4G' ? [['HE20', '802.11ax · 20 MHz'], ['HE40', '802.11ax · 40 MHz'], ['HT20', '802.11n · 20 MHz'], ['HT40', '802.11n · 40 MHz']]
+    : [['HE80', '802.11ax · 80 MHz'], ['HE160', '802.11ax · 160 MHz'], ['HE40', '802.11ax · 40 MHz'], ['HE20', '802.11ax · 20 MHz'], ['VHT80', '802.11ac · 80 MHz'], ['VHT40', '802.11ac · 40 MHz'], ['HT40', '802.11n · 40 MHz']];
   return [
     { l: 'Brezi i ndezur', p: `wireless.radio${r}.disabled`, t: 'bool', inv: true, def: '0' },
     { l: 'Rrjeti Wi-Fi i ndezur', p: `wireless.default_radio${r}.disabled`, t: 'bool', inv: true, def: '0' },
@@ -60,7 +61,7 @@ function wifiFields(r, b) {
     { l: 'Enkriptimi', p: `wireless.default_radio${r}.encryption`, t: 'sel', o: ENC },
     { l: 'Fjalëkalimi', p: `wireless.default_radio${r}.key`, t: 'pass', check: v => v ? pw(v) : '' },
     { l: 'Kanali', p: `wireless.radio${r}.channel`, t: 'sel', o: ch },
-    { l: 'Gjerësia e kanalit', p: `wireless.radio${r}.htmode`, t: 'sel', o: hm },
+    { l: 'Mode dhe gjerësia', p: `wireless.radio${r}.htmode`, t: 'sel', o: hm },
     { l: 'Fuqia (dBm, bosh = maks.)', p: `wireless.radio${r}.txpower`, t: 'num' },
     { l: 'Shteti', p: `wireless.radio${r}.country`, t: 'sel', o: [['XK', 'Kosova'], ['AL', 'Shqipëria'], ['DE', 'Gjermania'], ['US', 'SHBA']], def: 'XK' },
     { l: 'Klientë maksimum', p: `wireless.default_radio${r}.maxassoc`, t: 'num' },
@@ -113,6 +114,27 @@ const back = p => `<button class="back" data-back="${p}">← Kthehu</button>`;
 function go(p, s) { page = p; sub = s || null; render(); window.scrollTo(0, 0); }
 
 /* ---------------- pages ---------------- */
+// Wi-Fi, IPv6, VPN and DHCP cards of the status page (as Cudy's System Status)
+async function statusMore() {
+  const [wl, net, ifs] = await Promise.all([K.get('wireless'), K.get('network'), K.call('network.interface', 'dump').catch(() => ({}))]);
+  let devs = []; try { devs = (await K.call('iwinfo', 'devices')).devices || []; } catch (e) { /* no iwinfo */ }
+  const clients = {}; for (const d of devs) { try { clients[d] = ((await K.call('iwinfo', 'assoclist', { device: d })).results || []).length; } catch (e) { clients[d] = 0; } }
+  const band = r => devs.filter(d => d.startsWith(r === 'radio0' ? 'phy0' : 'phy1')).reduce((a, d) => a + clients[d], 0);
+  const w = s => wl[s] || {}, on = s => wl[s] && w(s).disabled !== '1' && (wl[w(s).device] || {}).disabled !== '1';
+  const wan6 = (ifs.interface || []).find(i => i.interface === 'wan6') || {};
+  const a6 = [...(wan6['ipv6-address'] || []), ...(wan6['ipv6-prefix-assignment'] || [])].map(a => `${a.address}/${a.mask}`);
+  const peers = Object.values(net).filter(s => s['.type'] === 'wireguard_wg0').length;
+  let hosts = {}; try { hosts = (await K.plugin('hosts')).hosts || {}; } catch (e) { /* plugin */ }
+  const leases = Object.entries(hosts).filter(([, h]) => h.lease);
+  return `<div class="grid" style="margin-top:14px">
+    <div class="card"><h4>Wi-Fi</h4><dl class="kv"><dt>2.4 GHz</dt><dd>${on('default_radio0') ? `${esc(w('default_radio0').ssid)} · ${band('radio0')} klientë` : '<span class="pill offp">Fikur</span>'}</dd>
+      <dt>5 GHz</dt><dd>${on('default_radio1') ? `${esc(w('default_radio1').ssid)} · ${band('radio1')} klientë` : '<span class="pill offp">Fikur</span>'}</dd>
+      <dt>Mysafirët</dt><dd>${on('kb_guest0') || on('kb_guest1') ? '<span class="pill ok">Ndezur</span>' : '<span class="pill offp">Fikur</span>'}</dd></dl></div>
+    <div class="card"><h4>IPv6 · VPN</h4><dl class="kv"><dt>IPv6</dt><dd>${a6.length ? esc(a6.join(', ')) : '–'}</dd>
+      <dt>Serveri WireGuard</dt><dd>${net.wg0 && net.wg0.disabled !== '1' ? `<span class="pill ok">Ndezur</span> · ${peers} klientë` : '<span class="pill offp">Fikur</span>'}</dd>
+      <dt>Klienti VPN</dt><dd>${(net.wgc && net.wgc.disabled !== '1') || (net.vpnc && net.vpnc.disabled !== '1') ? '<span class="pill ok">Ndezur</span>' : '<span class="pill offp">Fikur</span>'}</dd></dl></div>
+    <div class="card"><h4>Lease-t DHCP</h4>${leases.length ? `<div class="scroll"><table><tr><th>Emri</th><th>IP</th><th>MAC</th></tr>${leases.map(([m, h]) => `<tr><td>${esc(h.name || '–')}</td><td>${esc(h.ip)}</td><td>${esc(m)}</td></tr>`).join('')}</table></div>` : '<p class="note">Asnjë lease (në AP adresat i jep ruteri kryesor).</p>'}</div></div>`;
+}
 // the ports with their link and the VLANs each one carries (status page)
 async function portsSummary() {
   let g; try { g = await vlanGet(); } catch (e) { return ''; }
@@ -137,6 +159,7 @@ async function pStatus() {
   <div class="card"><h4>Sistemi</h4><dl class="kv"><dt>Mënyra</dt><dd>${MODES[mode]}</dd><dt>Modeli</dt><dd>${esc(board.model || '')}</dd><dt>Softueri</dt><dd>${esc(about.version || 'KullaBox')}${about.base ? ` (baza ${esc(about.base)})` : ''}</dd>
     <dt>Kernel</dt><dd>${esc(board.kernel || '')}</dd><dt>Ngarkesa</dt><dd>${((info.load || [0])[0] / 65536).toFixed(2)}</dd><dt>RAM</dt><dd>${used}% e ${Math.round((mem.total || 0) / 1048576)} MB</dd>
     <dt>Ndezur prej</dt><dd>${up(info.uptime || 0)}</dd></dl></div></div>
+  ${await statusMore()}
   ${await portsSummary()}`;
 }
 async function pForm(key, fields, opts = {}) {
@@ -145,8 +168,17 @@ async function pForm(key, fields, opts = {}) {
 }
 async function pWireless() {
   const a = await uciForm(wifiFields(0, '2.4G')), b = await uciForm(wifiFields(1, '5G'), { prefix: 'g', saveId: 'save2' });
-  return { html: `<h2>Wi-Fi</h2><div class="grid"><div class="card"><h4>Wi-Fi 2.4G</h4>${a.html}</div><div class="card"><h4>Wi-Fi 5G</h4>${b.html}</div></div>`,
+  const kb = await K.get('kullabox').catch(() => ({})); const smart = (kb.wifi || {}).smart === '1';
+  return { html: `<h2>Wi-Fi</h2><div class="card" style="margin-bottom:14px"><div class="form"><label>Smart Connect</label><div><label class="row" style="gap:8px"><input id="sc" type="checkbox" ${smart ? 'checked' : ''}> <span>${smart ? 'Ndezur' : 'Fikur'}</span></label><div class="note">Një emër dhe një fjalëkalim për të dy brezat; pajisjet zgjedhin vetë brezin (802.11k/v). Emri dhe fjalëkalimi merren nga 2.4G.</div></div><span></span><div><button class="btn" id="scs">Zbato</button></div></div></div>
+    <div class="grid"><div class="card"><h4>Wi-Fi 2.4G</h4>${a.html}</div><div class="card"><h4>Wi-Fi 5G</h4>${b.html}</div></div>`,
     bind: () => {
+      $('#scs').onclick = () => run(async () => {
+        const on = $('#sc').checked, w = await K.get('wireless'), s0 = w.default_radio0 || {};
+        if (kb.wifi) await K.set('kullabox', 'wifi', { smart: on ? '1' : '0' }); else await K.add('kullabox', 'kullabox', { smart: on ? '1' : '0' }, 'wifi');
+        for (const s of ['default_radio0', 'default_radio1']) await K.set('wireless', s, { ieee80211k: on ? '1' : '0', bss_transition: on ? '1' : '0' });
+        if (on) await K.set('wireless', 'default_radio1', { ssid: s0.ssid, encryption: s0.encryption, key: s0.key || '' });
+        await K.apply();
+      }, 'Smart Connect u zbatua');
       $('#save').onclick = () => run(() => a.save(), 'Wi-Fi 2.4G u ruajt');
       $('#save2').onclick = () => run(() => b.save(), 'Wi-Fi 5G u ruajt');
     } };
@@ -229,7 +261,7 @@ async function pAction(key) {
     bind: () => { $('#act').onclick = () => { if (key === 'reset' && !$('#sure').checked) { toast('Shëno konfirmimin së pari'); return; } run(T[2], T[3]); }; } };
 }
 async function pDiag(key) {
-  if (key === 'syslog') { const log = await exec('/sbin/logread', ['-l', '200']); return { html: `<h2>Regjistri i sistemit</h2><div class="card"><pre>${esc(log)}</pre></div>` }; }
+  if (key === 'syslog') { const log = await exec('/sbin/logread', ['-l', '200']); return { html: `<h2>Regjistri i sistemit</h2><div class="card"><div class="row" style="margin-bottom:8px"><button class="btn ghost" onclick="downloadReport()">Shkarko</button></div><pre>${esc(log)}</pre></div>` }; }
   return { html: `<h2>${TITLE[key]}</h2><div class="card"><div class="row"><input id="host" value="${key === 'nslookup' ? 'openwrt.org' : '8.8.8.8'}" style="max-width:240px"><button class="btn" id="go">Nise</button></div><pre id="out">…</pre></div>`,
     bind: () => { $('#go').onclick = () => run(async () => { $('#out').textContent = 'Duke punuar…'; const h = $('#host').value.trim(); if (!/^[A-Za-z0-9.:-]+$/.test(h)) throw new Error('Adresë e pavlefshme'); $('#out').textContent = await exec({ ping: '/bin/ping', traceroute: '/usr/bin/traceroute', nslookup: '/usr/bin/nslookup' }[key], key === 'ping' ? ['-c', '4', '-W', '2', h] : key === 'traceroute' ? ['-w', '2', '-q', '1', '-m', '15', h] : [h]); }, null); } };
 }
@@ -291,6 +323,7 @@ async function pVpn() {
       <label for="caddr">Adresa</label><div><input id="caddr" placeholder="10.8.0.2/32"></div><label for="cpub">Çelësi publik i serverit</label><div><input id="cpub"></div>
       <label for="cep">Serveri</label><div><input id="cep" placeholder="vpn.shembull.com:51820"></div>
       <label>Gjithë trafiku përmes VPN</label><div>${chk('call', true, 'Po')}</div>
+      <label>VPN kill switch</label><div>${chk('ckill', false, 'Po')}<div class="note">Kur VPN-i bie, pajisjet e LAN-it mbeten pa internet në vend që të dalin pa VPN.</div></div>
       <span></span><div><button class="btn" id="csave">Ruaj dhe zbato</button></div></div>
       <p class="note">OpenVPN, L2TP, PPTP, ZeroTier dhe IPSec: paketat për OpenVPN/L2TP/PPTP janë në imazh; faqet e tyre vijnë më vonë.</p></div></div>`,
     bind: () => {
@@ -301,7 +334,7 @@ async function pVpn() {
         const conf = await wgPeerAdd($('#pn').value.trim(), ep); await K.apply();
         render().then(() => { const c = $('#pconf'); if (c) { c.textContent = conf; c.hidden = false; $('#pnote').hidden = false; } }); toast('Klienti u shtua');
       } catch (e) { toast(e.message); } };
-      $('#csave').onclick = () => run(async () => { await wgClientSet({ on: $('#co').checked, priv: $('#cpriv').value.trim(), address: $('#caddr').value.trim(), pub: $('#cpub').value.trim(), endpoint: $('#cep').value.trim(), all: $('#call').checked }); await K.apply(true); }, 'Klienti VPN u ruajt');
+      $('#csave').onclick = () => run(async () => { await wgClientSet({ on: $('#co').checked, priv: $('#cpriv').value.trim(), address: $('#caddr').value.trim(), pub: $('#cpub').value.trim(), endpoint: $('#cep').value.trim(), all: $('#call').checked, kill: $('#ckill').checked }); await K.apply(true); }, 'Klienti VPN u ruajt');
     } };
 }
 // files to and from the device through cgi-io (upload / backup), with the session's rights

@@ -239,7 +239,18 @@ async function wgClientSet(o) {
   for (const p of byType(net, 'wireguard_wgc')) await K.del('network', p['.name']);
   const [host, port = '51820'] = o.endpoint.split(':');
   await K.add('network', 'wireguard_wgc', { public_key: o.pub, endpoint_host: host, endpoint_port: port, allowed_ips: ['0.0.0.0/0'], route_allowed_ips: o.all ? '1' : '0', persistent_keepalive: '25' });
+  await vpnZone('wgc', o.kill);
+}
+// the VPN clients' own firewall zone (masquerade); with the kill switch the LAN reaches the internet only through it
+async function vpnZone(itf, kill) {
   const fw = await K.get('firewall');
   const wz = byType(fw, 'zone').find(z => z.name === 'wan');
-  if (wz && !asList(wz.network).includes('wgc')) await K.set('firewall', wz['.name'], { network: [...asList(wz.network), 'wgc'] });
+  if (wz && asList(wz.network).includes(itf)) await K.set('firewall', wz['.name'], { network: asList(wz.network).filter(x => x !== itf) });
+  const vz = byType(fw, 'zone').find(z => z.name === 'vpn');
+  if (vz) { if (!asList(vz.network).includes(itf)) await K.set('firewall', vz['.name'], { network: [...asList(vz.network), itf] }); }
+  else { await K.add('firewall', 'zone', { name: 'vpn', network: [itf], input: 'REJECT', output: 'ACCEPT', forward: 'REJECT', masq: '1', mtu_fix: '1' }); await K.add('firewall', 'forwarding', { src: 'lan', dest: 'vpn' }); }
+  if (kill !== undefined) {
+    const f = byType(fw, 'forwarding').find(x => x.src === 'lan' && x.dest === 'wan');
+    if (f) await K.set('firewall', f['.name'], { enabled: kill ? '0' : '1' });
+  }
 }

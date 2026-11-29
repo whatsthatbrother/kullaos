@@ -10,37 +10,38 @@ Burimi: udhëzuesi zyrtar docs.cudy.com (WR3000 dhe faqet e përbashkëta) dhe F
 | | Zona kohore + përditësim automatik, WAN, Wi-Fi brenda magjistarit | 🟡 janë faqe më vete, jo hapa të magjistarit |
 | Gjendja | Status, pajisjet, WAN, LAN, sistemi | ✅ |
 | | Portat (shtesë e jona) | ✅ me VLAN-et |
-| | Kartela Wi-Fi 2.4/5, IPv6, VPN, lease-t DHCP | ❌ |
+| | Kartela Wi-Fi 2.4/5 (klientët), IPv6, VPN, lease-t DHCP | ✅ |
 | WAN | DHCP, PPPoE, statike, L2TP, PPTP, MTU, emri, klonimi i MAC | ✅ |
 | WISP | Skanimi, lidhja | ✅ |
 | Wi-Fi | SSID, enkriptimi, kanali, gjerësia, fuqia, klientë maks., i fshehur, ndarja e klientëve | ✅ (+ 802.11r, VLAN, SSID shtesë) |
-| | Mode (802.11ax/ac/n), Smart Connect | ❌ |
+| | Mode (802.11ax/ac/n), Smart Connect (me 802.11k/v) | ✅ |
 | | MLO | — (s'e ka WR3000) |
 | VPN – serverë | WireGuard me eksport të klientit | ✅ |
 | | OpenVPN, L2TP, PPTP, ZeroTier, IPSec | ❌ (duan paketa) |
 | VPN – klientë | WireGuard, OpenVPN (.ovpn), L2TP, PPTP | ✅ |
-| | Politika VPN (kill switch, domene, nënrrjete), lejo/ndalo pajisjet | ❌ |
+| | VPN kill switch (zona e vet e VPN-it) | ✅ |
+| | Politika VPN sipas domeneve/nënrrjeteve, lejo/ndalo pajisjet | ❌ |
 | Captive Portal | | ❌ (do paketë) |
 | Kontrolli prindëror | Profili, pajisja, koha online | ✅ |
 | | Filtri i uebit për profil | 🟡 filtri vlen për gjithë rrjetin |
 | Rrjeti | LAN/WAN switch, LAN, DHCP, DNS i personalizuar, DDNS, rrugët statike, port forwards, DMZ, kontrolli i internetit, TTL, UPnP | ✅ |
 | | Rrjeti i mysafirëve | ✅ (filtri i qasjes ❌) |
-| | IPv6 | 🟡 Dinamik, Relay, Fikur (Static, Passthrough, 464XLAT, MAP-E, DS-Lite ❌) |
-| | IGMP | 🟡 snooping (proxy, versioni ❌) |
+| | IPv6 | 🟡 Dinamik, Relay, Passthrough, Statik, Fikur (464XLAT, MAP-E, DS-Lite duan paketa ❌) |
+| | IGMP | ✅ snooping, proxy, versioni |
 | | IPTV/VLAN | 🟡 VLAN i ofruesit; portat IPTV nga „VLAN dhe portat" |
 | | QoS | 🟡 sipas IP-së (Cudy sipas MAC-it) |
 | | Port trigger | ❌ (s'ka modul në kernel) |
-| | Wake on LAN | 🟡 zgjimi me dorë (orari ❌) |
+| | Wake on LAN | ✅ me dorë dhe me orar |
 | | LAN: IP Routed Subnet | ❌ |
 | Siguria | Firewall, filtri MAC, filtri IP, filtri i domeneve, IP/MAC, WPS, orari i Wi-Fi, ALG | ✅ |
 | Sistemi | Ora, firmware, backup/rikthim, administrimi, fjalëkalimi, rinisja me orar, rinisja, rikthimi në fabrikë, LED | ✅ |
 | | Gjuha | 🟡 vetëm shqip |
-| | Firmware: kontrolli online | ❌ |
-| | Administrimi: menaxherët sipas MAC-it | ❌ |
+| | Firmware: kontrolli online | ❌ (s'ka server përditësimesh të KullaBox-it) |
+| | Administrimi: menaxherët sipas MAC-it | ✅ |
 | | Butoni (VPN/LED) | ❌ |
 | | TR069 | ❌ (do paketë) |
 | Diagnostika | Diagnoza, ping, traceroute, nslookup, regjistri | ✅ |
-| | Shkarkimi i raportit / regjistrit | ❌ |
+| | Shkarkimi i raportit / regjistrit | ✅ |
 | Mesh | | — (s'thuhet për WR3000) |
 
 **Shtesa që Cudy s'i ka:** VLAN dhe portat (me tag/pa tag), SSID shtesë me VLAN, VLAN për Wi-Fi-n dhe mysafirët,
