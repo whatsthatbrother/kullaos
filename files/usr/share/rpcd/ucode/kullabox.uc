@@ -3,6 +3,12 @@
 
 import { popen, readfile, writefile, stat, unlink } from 'fs';
 
+function sh(cmd) {
+	const p = popen(cmd, 'r');
+	if (!p) return { code: -1, output: '' };
+	const out = p.read('all');
+	return { code: p.close(), output: out };
+}
 // latest.json of the update repo, fetched to a file (two tries); { j } or { err } with uclient-fetch's own message
 function fetchLatest(repo) {
 	let err = '';
@@ -13,12 +19,6 @@ function fetchLatest(repo) {
 		try { return { j: json(t) }; } catch (e) { err = trim(r.output) || ('exit ' + r.code); }
 	}
 	return { err: substr(err, -200) };
-}
-function sh(cmd) {
-	const p = popen(cmd, 'r');
-	if (!p) return { code: -1, output: '' };
-	const out = p.read('all');
-	return { code: p.close(), output: out };
 }
 const q = s => "'" + replace(s, "'", "'\''") + "'";
 // SHA-256 of a PEM certificate's DER, as OpenVPN shows fingerprints (AA:BB:...)
