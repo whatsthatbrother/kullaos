@@ -138,6 +138,44 @@ async function statusMore() {
     <div class="card"><h4>Lease-t DHCP</h4>${leases.length ? `<div class="scroll"><table><tr><th>Emri</th><th>IP</th><th>MAC</th></tr>${leases.map(([m, h]) => `<tr><td>${esc(h.name || '–')}</td><td>${esc(h.ip)}</td><td>${esc(m)}</td></tr>`).join('')}</table></div>` : '<p class="note">Asnjë lease (në AP adresat i jep ruteri kryesor).</p>'}</div></div>`;
 }
 // the ports with their link and the VLANs each one carries (status page)
+// The device's back panel (drawn after the WR3000): 4 antennas, WAN + LAN1-3 with a light each, WPS, RESET, POWER.
+const PANEL_PORTS = ['wan', 'lan1', 'lan2', 'lan3'];
+function panelSvg() {
+  const jack = (i, name) => { const x = 196 + i * 62; return `<g class="pj" data-port="${name}">
+    <rect x="${x}" y="150" width="54" height="44" rx="4" class="pj-box"/><rect x="${x + 7}" y="157" width="40" height="28" rx="2" class="pj-hole"/>
+    <path d="M${x + 15} 185v5h24v-5" class="pj-hole"/>${[0, 1, 2, 3, 4, 5, 6, 7].map(k => `<rect x="${x + 11 + k * 4.2}" y="159" width="2" height="7" class="pj-pin"/>`).join('')}
+    <circle cx="${x + 27}" cy="140" r="5" class="pj-led"/><text x="${x + 27}" y="214" class="pj-lbl">${name.toUpperCase()}</text></g>`; };
+  const ant = (x, w, tilt) => `<path d="M${x} 118 L${x + tilt} 18 Q${x + tilt + w / 2} 6 ${x + tilt + w} 18 L${x + w} 118 Z" class="ant"/>`;
+  return `<svg viewBox="0 0 760 250" class="panel" role="img" aria-label="Paneli i pasëm">
+    ${ant(60, 22, -6)}${ant(150, 46, 0)}${ant(564, 46, 0)}${ant(678, 22, 6)}
+    <rect x="40" y="112" width="680" height="118" rx="14" class="body"/>
+    <rect x="186" y="128" width="256" height="96" rx="8" class="well"/>
+    ${PANEL_PORTS.map((n, i) => jack(i, n)).join("")}
+    <circle cx="482" cy="172" r="11" class="btn-wps"/><text x="482" y="214" class="pj-lbl">WPS</text>
+    <circle cx="528" cy="172" r="3.5" class="pj-hole"/><text x="528" y="214" class="pj-lbl">RESET</text>
+    <circle cx="582" cy="172" r="14" class="pj-box"/><circle cx="582" cy="172" r="6" class="pj-hole"/><circle cx="582" cy="140" r="5" class="pj-led on"/><text x="582" y="214" class="pj-lbl">POWER</text>
+  </svg>`;
+}
+async function panelState() {
+  const g = await vlanGet();
+  const inV = p => g.vlans.filter(v => v.ports[p.name]).map(v => `${v.vid}${v.ports[p.name] === 't' ? ' tag' : ''}`);
+  return PANEL_PORTS.map(n => g.ports.find(p => p.name === n) || { name: n, label: n.toUpperCase() }).map(p => ({ name: p.name, up: !!p.up, speed: p.speed || '', vlan: inV(p).join(' · ') }));
+}
+function panelPaint(st) {
+  for (const p of st) {
+    const g = document.querySelector(`.pj[data-port="${p.name}"]`); if (!g) continue;
+    g.querySelector('.pj-led').classList.toggle('on', p.up);
+    const c = document.querySelector(`.pinfo[data-port="${p.name}"]`);
+    if (c) c.innerHTML = `<b>${p.name.toUpperCase()}</b><span class="pill ${p.up ? 'ok' : 'offp'}">${p.up ? esc(p.speed || 'lidhur') : 'pa kabllo'}</span><span class="note">VLAN ${esc(p.vlan || '–')}</span>`;
+  }
+}
+async function panelHtml() {
+  let st; try { st = await panelState(); } catch (e) { return ''; }
+  const paintWhenShown = (k = 0) => document.querySelector(".pinfo") ? panelPaint(st) : (k < 50 && setTimeout(() => paintWhenShown(k + 1), 100)); paintWhenShown();
+  clearInterval(window.__panelT);
+  window.__panelT = setInterval(async () => { if (!document.querySelector('.panel')) { clearInterval(window.__panelT); return; } try { panelPaint(await panelState()); } catch (e) { /* keep last */ } }, 5000);
+  return `<div class="card devpanel">${panelSvg()}<div class="pinfos">${PANEL_PORTS.map(n => `<div class="pinfo" data-port="${n}"></div>`).join('')}</div></div>`;
+}
 async function portsSummary() {
   let g; try { g = await vlanGet(); } catch (e) { return ''; }
   const inV = p => g.vlans.filter(v => v.ports[p.name]).map(v => `${v.vid}${v.ports[p.name] === 't' ? ' (tag)' : ''}`);
@@ -153,7 +191,7 @@ async function pStatus() {
   const mem = info.memory || {}; const used = mem.total ? Math.round(100 * (mem.total - mem.available) / mem.total) : 0;
   let hosts = {}; try { hosts = (await K.plugin('hosts')).hosts || {}; } catch (e) { /* plugin missing */ }
   let about = {}; try { about = await K.plugin('about'); } catch (e) { /* plugin missing */ }
-  return `<h2>Gjendja e sistemit</h2><div class="grid">
+  return `<h2>Gjendja e sistemit</h2>${await panelHtml()}<div class="grid">
   ${RT.includes(mode) ? `<div class="card"><h4>Interneti (WAN)</h4><dl class="kv"><dt>Gjendja</dt><dd><span class="pill ${wan.up ? 'ok' : 'offp'}">${wan.up ? 'Lidhur' : 'Pa lidhje'}</span></dd>
     <dt>Lloji</dt><dd>${esc(wan.proto || '–')}</dd><dt>IP</dt><dd>${a4(wan) ? `${a4(wan).address}/${a4(wan).mask}` : '–'}</dd><dt>Gateway</dt><dd>${esc(gw(wan) || '–')}</dd>
     <dt>DNS</dt><dd>${esc((wan['dns-server'] || []).join(', ') || '–')}</dd></dl></div>` : ''}
