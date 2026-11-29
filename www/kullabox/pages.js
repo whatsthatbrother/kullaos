@@ -398,7 +398,11 @@ async function pFirmware() {
       $('#uc').onclick = () => run(async () => {
         $('#fo').hidden = false; $('#fo').textContent = tr('Po kontrollohet…');
         let r; try { r = await K.plugin('updateCheck'); } catch (e) { r = { error: e.message || String(e) }; }
-        if (r.error || !r.latest) { $('#fo').textContent = tr('Kontrolli online dështoi: ' + (r.error || 'no answer')); return; }
+        if (r.error || !r.latest) {
+          $('#fo').textContent = tr('Kontrolli online dështoi: ' + (r.error || 'no answer')) + '\n\nDiagnosis…';
+          const d = await K.plugin('updateDiag').catch(e => ({ error: e.message }));
+          $('#fo').textContent = $('#fo').textContent.replace('Diagnosis…', 'Diagnosis:\n' + Object.entries(d).map(([k, v]) => `${k}: ${v}`).join('\n'));
+          return; }
         const newer = r.latest && r.latest !== r.current;
         $('#fo').textContent = tr(newer ? `Ka version të ri: ${r.latest}${r.notes ? '\n' + r.notes : ''}` : `Je në versionin më të ri (${r.current}).`);
         $('#ud').hidden = !newer;

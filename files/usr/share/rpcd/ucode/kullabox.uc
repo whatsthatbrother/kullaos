@@ -83,6 +83,25 @@ const methods = {
 			return { current: trim(readfile('/etc/kullabox_version') || ''), latest: j.version, file: j.file, sha256: j.sha256, notes: j.notes };
 		}
 	},
+	// why the router can't reach the update server: a few HTTPS targets, then GitHub again without TCP timestamps
+	updateDiag: {
+		call: function() {
+			const t = (u) => { const r = sh(`uclient-fetch -T 8 -O /dev/null ${u} 2>&1`); return r.code == 0 ? 'ok' : (trim(r.output) ? substr(pop(split(trim(r.output), '\n')), 0, 60) : 'exit ' + r.code); };
+			const out = {};
+			out['github.com'] = t('https://github.com/');
+			out['api.github.com'] = t('https://api.github.com/');
+			out['objects.githubusercontent.com'] = t('https://objects.githubusercontent.com/');
+			out['cdn.jsdelivr.net'] = t('https://cdn.jsdelivr.net/');
+			out['1.1.1.1'] = t('https://1.1.1.1/');
+			out['http github.com'] = t('http://github.com/');
+			const ts = trim(readfile('/proc/sys/net/ipv4/tcp_timestamps') || '');
+			writefile('/proc/sys/net/ipv4/tcp_timestamps', '0');
+			out['github.com no-timestamps'] = t('https://github.com/');
+			writefile('/proc/sys/net/ipv4/tcp_timestamps', ts || '1');
+			out.time = trim(sh('date -u').output);
+			return out;
+		}
+	},
 	updateDownload: {
 		call: function() {
 			const repo = trim(sh('uci -q get kullabox.main.repo').output);
