@@ -63,6 +63,30 @@ const methods = {
 			return { valid: r.code == 0, output: r.output, size: stat('/tmp/firmware.bin').size };
 		}
 	},
+	// online updates: GitHub Releases of the repo in kullabox.main.repo; latest.json = {version, file, sha256}
+	updateCheck: {
+		call: function() {
+			const repo = trim(sh('uci -q get kullabox.main.repo').output);
+			if (!match(repo, /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/)) return { error: 'no repo' };
+			const r = sh(`uclient-fetch -q -T 20 -O - https://github.com/${repo}/releases/latest/download/latest.json 2>&1`);
+			let j; try { j = json(r.output); } catch (e) { return { error: 'no answer from the update server' }; }
+			return { current: trim(readfile('/etc/kullabox_version') || ''), latest: j.version, file: j.file, sha256: j.sha256, notes: j.notes };
+		}
+	},
+	updateDownload: {
+		call: function() {
+			const repo = trim(sh('uci -q get kullabox.main.repo').output);
+			if (!match(repo, /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/)) return { valid: false, error: 'no repo' };
+			let j; try { j = json(sh(`uclient-fetch -q -T 20 -O - https://github.com/${repo}/releases/latest/download/latest.json`).output); } catch (e) { return { valid: false, error: 'no answer' }; }
+			if (!match(j.file || '', /^[A-Za-z0-9_.-]+\.bin$/) || !match(j.sha256 || '', /^[0-9a-f]{64}$/)) return { valid: false, error: 'bad release' };
+			unlink('/tmp/firmware.bin');
+			const r = sh(`uclient-fetch -q -T 120 -O /tmp/firmware.bin https://github.com/${repo}/releases/latest/download/${j.file} 2>&1`);
+			if (r.code != 0) return { valid: false, error: r.output };
+			if (trim(sh("sha256sum /tmp/firmware.bin | cut -d' ' -f1").output) != j.sha256) { unlink('/tmp/firmware.bin'); return { valid: false, error: 'checksum mismatch' }; }
+			const t = sh('sysupgrade -T /tmp/firmware.bin 2>&1');
+			return { valid: t.code == 0, output: t.output, size: stat('/tmp/firmware.bin').size, version: j.version };
+		}
+	},
 	// install it (keep = the settings stay); the device restarts by itself
 	upgrade: {
 		args: { keep: true },

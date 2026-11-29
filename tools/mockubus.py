@@ -175,6 +175,10 @@ def call(sid, obj, method, p):
             return [0, {"result": 8 <= len(p.get("password", "")) <= 64}]
         if method == "firmwareCheck":
             return [0, {"valid": True, "size": 11010326, "output": ""}]
+        if method == "updateCheck":
+            return [0, {"current": "KullaBox 1.6", "latest": "KullaBox 1.7", "notes": "test"}]
+        if method == "updateDownload":
+            return [0, {"valid": True, "size": 12845334, "version": "KullaBox 1.7"}]
         if method in ("upgrade", "restore"):
             return [0, {"result": True}]
         if method == "cronGet":

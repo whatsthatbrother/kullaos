@@ -120,7 +120,7 @@ const EN = {
   'Shkarko raportin': 'Download report', 'Interneti': 'Internet', 'Në rregull': 'OK', 'Problem': 'Problem', 'Shkëputur': 'Disconnected', 'S\'përdoret në këtë mënyrë': 'Not used in this mode',
   'Nise': 'Start', 'Shkarko': 'Download', 'Duke punuar…': 'Working…', 'Adresë e pavlefshme': 'Invalid address', 'Host i pavlefshëm': 'Invalid host',
   'Fikur (DMZ)': 'Off', 'Shqip': 'Albanian', 'English': 'English', 'Gjuha e ndërfaqes': 'Interface language',
-  'Ruaj': 'Save', 'Cilësimet e Wi-Fi': 'Wi-Fi Settings', 'WireGuard': 'WireGuard', 'Asnjë hyrje ende.': 'No entries yet.', 'Shtyp WPS te pajisja brenda 2 minutave': 'Press WPS on the device within 2 minutes',
+  'Ruaj': 'Save', 'Kontrollo online': 'Check online', 'Shkarko përditësimin': 'Download update', 'Nga skedari': 'From file', 'Cilësimet e Wi-Fi': 'Wi-Fi Settings', 'WireGuard': 'WireGuard', 'Asnjë hyrje ende.': 'No entries yet.', 'Shtyp WPS te pajisja brenda 2 minutave': 'Press WPS on the device within 2 minutes',
   // messages
   'U ruajt dhe u zbatua': 'Saved and applied', 'U zbatua dhe u konfirmua': 'Applied and confirmed', 'U ruajt': 'Saved', 'U hoq': 'Removed', 'U shtua': 'Added', 'U ndryshua': 'Changed',
   'U ruajt (prototip: s\'dërgohet asgjë)': 'Saved', 'Seanca mbaroi': 'Session expired', 'Wi-Fi 2.4G u ruajt': 'Wi-Fi 2.4G saved', 'Wi-Fi 5G u ruajt': 'Wi-Fi 5G saved',
@@ -156,6 +156,9 @@ const EN = {
 };
 // texts with numbers or names in them
 const EN_RX = [
+  [/^Ka version të ri: (\S+(?: \S+)*?)(\n[\s\S]*)?$/, m => `A new version is available: ${m[1]}${m[2] || ""}`], [/^Je në versionin më të ri \((.+)\)\.$/, m => `You have the latest version (${m[1]}).`],
+  [/^Po shkarkohet…$/, () => 'Downloading…'], [/^(.+) u shkarkua dhe u kontrollua \((.+) MB\)\. Shtyp Instalo\.$/, m => `${m[1]} was downloaded and verified (${m[2]} MB). Press Install.`],
+  [/^Shkarkimi dështoi: (.*)$/, m => `Download failed: ${m[1]}`], [/^Kontrolli online dështoi: (.*)$/, m => `Online check failed: ${m[1]}`],
   [/^Mënyra: (.+)$/, m => `Mode: ${tr(m[1])}`], [/^Vetëm në mënyrën (.+)$/, m => `Only in ${tr(m[1])} mode`],
   [/^Kjo faqe është vetëm në mënyrën (.+)\. Mënyra ndryshohet te Konfigurimi i shpejtë\.$/, m => `This page is only in ${tr(m[1])} mode. Change the mode under Quick Setup.`],
   [/^(\d+) klientë$/, m => `${m[1]} clients`], [/^(.+) · (\d+) klientë$/, m => `${m[1]} · ${m[2]} clients`], [/^(\d+) ditë (\d+) orë (\d+) min$/, m => `${m[1]}d ${m[2]}h ${m[3]}m`],

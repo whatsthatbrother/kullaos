@@ -10,6 +10,7 @@ printf '
 
 ' "$(cat /etc/kullabox_version 2>/dev/null)" > /etc/banner
 [ -f /etc/config/kullabox ] || { touch /etc/config/kullabox; uci set kullabox.main=kullabox; uci set kullabox.main.mode=router; uci commit kullabox; }
+[ -n "$(uci -q get kullabox.main.repo)" ] || { uci set kullabox.main.repo=REPO_SLUG; uci commit kullabox; }
 # root logs in with the KullaBox rights as well
 uci -q del_list rpcd.@login[0].read='kullabox'; uci -q add_list rpcd.@login[0].read='kullabox'
 uci -q del_list rpcd.@login[0].write='kullabox'; uci -q add_list rpcd.@login[0].write='kullabox'

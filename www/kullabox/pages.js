@@ -366,17 +366,31 @@ async function pBackup() {
 async function pFirmware() {
   const ab = await K.plugin('about').catch(() => ({}));
   return { html: `<h2>Firmware</h2><div class="card"><dl class="kv"><dt>Versioni</dt><dd>${esc(ab.version || 'KullaBox')}</dd></dl>
-    <div class="row" style="margin-top:14px"><input id="ff" type="file" accept=".bin"></div>
+    <div class="row" style="margin-top:14px"><button class="btn ghost" id="uc">Kontrollo online</button><button class="btn" id="ud" hidden>Shkarko përditësimin</button></div>
+    <h3>Nga skedari</h3><div class="row"><input id="ff" type="file" accept=".bin"></div>
     <label class="row" style="gap:8px;margin:10px 0"><input id="fk" type="checkbox" checked> Mbaj cilësimet</label>
     <div class="row"><button class="btn ghost" id="fc">Ngarko dhe kontrollo</button><button class="btn" id="fi" disabled>Instalo</button></div>
     <pre id="fo" hidden></pre><p class="note">Mos e fik pajisjen gjatë instalimit (3–4 minuta); pastaj kjo faqe lidhet vetë.</p></div>`,
     bind: () => {
+      $('#uc').onclick = () => run(async () => {
+        const r = await K.plugin('updateCheck'); $('#fo').hidden = false;
+        if (r.error) throw new Error('Kontrolli online dështoi: ' + r.error);
+        const newer = r.latest && r.latest !== r.current;
+        $('#fo').textContent = tr(newer ? `Ka version të ri: ${r.latest}${r.notes ? '\n' + r.notes : ''}` : `Je në versionin më të ri (${r.current}).`);
+        $('#ud').hidden = !newer;
+      }, null);
+      $('#ud').onclick = () => run(async () => {
+        $('#fo').textContent = tr('Po shkarkohet…');
+        const r = await K.plugin('updateDownload');
+        $('#fo').textContent = tr(r.valid ? `${r.version} u shkarkua dhe u kontrollua (${(r.size / 1048576).toFixed(1)} MB). Shtyp Instalo.` : `Shkarkimi dështoi: ${r.error || r.output || ''}`);
+        $('#fi').disabled = !r.valid;
+      }, null);
       $('#fc').onclick = () => run(async () => {
         const f = $('#ff').files[0]; if (!f) throw new Error('Zgjidh skedarin e firmware-it');
-        $('#fo').hidden = false; $('#fo').textContent = `Po ngarkohet ${(f.size / 1048576).toFixed(1)} MB…`;
+        $('#fo').hidden = false; $('#fo').textContent = tr(`Po ngarkohet ${(f.size / 1048576).toFixed(1)} MB…`);
         await upload(f, '/tmp/firmware.bin');
         const r = await K.plugin('firmwareCheck');
-        $('#fo').textContent = r.valid ? `Imazhi është i vlefshëm për këtë pajisje (${(r.size / 1048576).toFixed(1)} MB).` : `Imazhi u refuzua:\n${r.output || r.error || ''}`;
+        $('#fo').textContent = tr(r.valid ? `Imazhi është i vlefshëm për këtë pajisje (${(r.size / 1048576).toFixed(1)} MB).` : `Imazhi u refuzua:\n${r.output || r.error || ''}`);
         $('#fi').disabled = !r.valid;
       }, null);
       $('#fi').onclick = () => run(async () => {
