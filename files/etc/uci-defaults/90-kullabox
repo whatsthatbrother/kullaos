@@ -11,9 +11,8 @@ printf '
 ' "$(cat /etc/kullabox_version 2>/dev/null)" > /etc/banner
 [ -f /etc/config/kullabox ] || { touch /etc/config/kullabox; uci set kullabox.main=kullabox; uci set kullabox.main.mode=router; uci commit kullabox; }
 [ -n "$(uci -q get kullabox.main.repo)" ] || { uci set kullabox.main.repo=whatsthatbrother/kullaos; uci commit kullabox; }
-# extra services stay off until their KullaBox page turns them on (openNDS would catch all http on the LAN)
+# the captive portal stays off until its page turns it on (openNDS would catch all http on the LAN)
 if [ -z "$(uci -q get kullabox.main.svcinit)" ]; then
-  for s in opennds igmpproxy zerotier pptpd xl2tpd ipsec miniupnpd; do [ -x /etc/init.d/$s ] && /etc/init.d/$s disable 2>/dev/null; done
   uci -q set opennds.@opennds[0].enabled=0 && uci commit opennds
   uci set kullabox.main.svcinit=1; uci commit kullabox
 fi
