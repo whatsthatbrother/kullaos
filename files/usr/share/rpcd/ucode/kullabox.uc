@@ -3,6 +3,17 @@
 
 import { popen, readfile, writefile, stat, unlink } from 'fs';
 
+// latest.json of the update repo, fetched to a file (two tries); { j } or { err } with uclient-fetch's own message
+function fetchLatest(repo) {
+	let err = '';
+	for (let i = 0; i < 2; i++) {
+		unlink('/tmp/kb-latest.json');
+		const r = sh(`uclient-fetch -T 20 -O /tmp/kb-latest.json https://github.com/${repo}/releases/latest/download/latest.json 2>&1`);
+		const t = readfile('/tmp/kb-latest.json') || '';
+		try { return { j: json(t) }; } catch (e) { err = trim(r.output) || ('exit ' + r.code); }
+	}
+	return { err: substr(err, -200) };
+}
 function sh(cmd) {
 	const p = popen(cmd, 'r');
 	if (!p) return { code: -1, output: '' };
@@ -68,8 +79,7 @@ const methods = {
 		call: function() {
 			const repo = trim(sh('uci -q get kullabox.main.repo').output);
 			if (!match(repo, /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/)) return { error: 'no repo' };
-			const r = sh(`uclient-fetch -q -T 20 -O - https://github.com/${repo}/releases/latest/download/latest.json 2>/tmp/kb-update.err`);
-			let j; try { j = json(r.output); } catch (e) { return { error: 'no answer from the update server (' + trim(substr((readfile('/tmp/kb-update.err') || '') + r.output, 0, 200)) + ')' }; }
+			const f = fetchLatest(repo); if (f.err) return { error: 'no answer from the update server (' + f.err + ')' }; const j = f.j;
 			return { current: trim(readfile('/etc/kullabox_version') || ''), latest: j.version, file: j.file, sha256: j.sha256, notes: j.notes };
 		}
 	},
@@ -77,7 +87,7 @@ const methods = {
 		call: function() {
 			const repo = trim(sh('uci -q get kullabox.main.repo').output);
 			if (!match(repo, /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/)) return { valid: false, error: 'no repo' };
-			let j; try { j = json(sh(`uclient-fetch -q -T 20 -O - https://github.com/${repo}/releases/latest/download/latest.json`).output); } catch (e) { return { valid: false, error: 'no answer' }; }
+			const f = fetchLatest(repo); if (f.err) return { valid: false, error: f.err }; const j = f.j;
 			if (!match(j.file || '', /^[A-Za-z0-9_.-]+\.bin$/) || !match(j.sha256 || '', /^[0-9a-f]{64}$/)) return { valid: false, error: 'bad release' };
 			unlink('/tmp/firmware.bin');
 			const r = sh(`uclient-fetch -q -T 120 -O /tmp/firmware.bin https://github.com/${repo}/releases/latest/download/${j.file} 2>&1`);
