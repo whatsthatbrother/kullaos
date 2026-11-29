@@ -120,13 +120,14 @@ async function pStatus() {
   const a4 = i => (i['ipv4-address'] || [])[0]; const gw = i => ((i.route || []).find(r => r.target === '0.0.0.0') || {}).nexthop;
   const up = s => `${Math.floor(s / 86400)} ditë ${Math.floor(s % 86400 / 3600)} orë ${Math.floor(s % 3600 / 60)} min`;
   const mem = info.memory || {}; const used = mem.total ? Math.round(100 * (mem.total - mem.available) / mem.total) : 0;
-  let hosts = {}; try { hosts = await K.call('luci-rpc', 'getHostHints'); } catch (e) { /* luci-rpc missing */ }
+  let hosts = {}; try { hosts = (await K.plugin('hosts')).hosts || {}; } catch (e) { /* plugin missing */ }
+  let about = {}; try { about = await K.plugin('about'); } catch (e) { /* plugin missing */ }
   return `<h2>Gjendja e sistemit</h2><div class="grid">
   ${RT.includes(mode) ? `<div class="card"><h4>Interneti (WAN)</h4><dl class="kv"><dt>Gjendja</dt><dd><span class="pill ${wan.up ? 'ok' : 'offp'}">${wan.up ? 'Lidhur' : 'Pa lidhje'}</span></dd>
     <dt>Lloji</dt><dd>${esc(wan.proto || '–')}</dd><dt>IP</dt><dd>${a4(wan) ? `${a4(wan).address}/${a4(wan).mask}` : '–'}</dd><dt>Gateway</dt><dd>${esc(gw(wan) || '–')}</dd>
     <dt>DNS</dt><dd>${esc((wan['dns-server'] || []).join(', ') || '–')}</dd></dl></div>` : ''}
   <div class="card"><h4>LAN</h4><dl class="kv"><dt>IP</dt><dd>${a4(lan) ? `${a4(lan).address}/${a4(lan).mask}` : '–'}</dd><dt>Pajisje të njohura</dt><dd>${Object.keys(hosts).length}</dd></dl></div>
-  <div class="card"><h4>Sistemi</h4><dl class="kv"><dt>Mënyra</dt><dd>${MODES[mode]}</dd><dt>Modeli</dt><dd>${esc(board.model || '')}</dd><dt>Sistemi</dt><dd>${esc((board.release || {}).description || '')}</dd>
+  <div class="card"><h4>Sistemi</h4><dl class="kv"><dt>Mënyra</dt><dd>${MODES[mode]}</dd><dt>Modeli</dt><dd>${esc(board.model || '')}</dd><dt>Softueri</dt><dd>${esc(about.version || 'KullaBox')}${about.base ? ` (baza ${esc(about.base)})` : ''}</dd>
     <dt>Kernel</dt><dd>${esc(board.kernel || '')}</dd><dt>Ngarkesa</dt><dd>${((info.load || [0])[0] / 65536).toFixed(2)}</dd><dt>RAM</dt><dd>${used}% e ${Math.round((mem.total || 0) / 1048576)} MB</dd>
     <dt>Ndezur prej</dt><dd>${up(info.uptime || 0)}</dd></dl></div></div>`;
 }
@@ -209,14 +210,13 @@ async function pAcct() {
     bind: () => { $('#setpw').onclick = () => run(async () => {
       const a = $('#p1').value, b = $('#p2').value;
       if (a.length < 8 || a.length > 64) throw new Error('Fjalëkalimi duhet 8–64 shenja'); if (a !== b) throw new Error('Fjalëkalimet s\'përputhen');
-      await K.call('luci', 'setPassword', { username: 'root', password: a });
+      const r = await K.plugin('setPassword', { password: a }); if (!r.result) throw new Error('Fjalëkalimi nuk u ndryshua');
     }, 'Fjalëkalimi u ndryshua'); } };
 }
 async function pAction(key) {
   const T = { reboot: ['Rinis pajisjen tani', 'Rinis', () => K.call('system', 'reboot'), 'Pajisja po riniset'],
     reset: ['Fshi të gjitha cilësimet dhe kthe gjendjen e fabrikës', 'Rikthe', () => exec('/sbin/jffs2reset', ['-y', '-r']), 'Pajisja po kthehet në fabrikë'],
-    backup: ['Backup-i shkarkohet nga LuCI (Sistemi → Backup)', 'Hap LuCI', () => { location.href = '/cgi-bin/luci/admin/system/flash'; }, ''],
-    firmware: ['Përditësimi bëhet nga LuCI (Sistemi → Flash)', 'Hap LuCI', () => { location.href = '/cgi-bin/luci/admin/system/flash'; }, ''] }[key];
+  }[key];
   return { html: `<h2>${TITLE[key]}</h2><div class="card"><p>${T[0]}</p>${key === 'reset' ? '<label class="row" style="gap:8px;margin-bottom:10px"><input id="sure" type="checkbox"> E kuptoj që fshihen të gjitha cilësimet</label>' : ''}<button class="btn" id="act">${T[1]}</button></div>`,
     bind: () => { $('#act').onclick = () => { if (key === 'reset' && !$('#sure').checked) { toast('Shëno konfirmimin së pari'); return; } run(T[2], T[3]); }; } };
 }
@@ -296,6 +296,54 @@ async function pVpn() {
       $('#csave').onclick = () => run(async () => { await wgClientSet({ on: $('#co').checked, priv: $('#cpriv').value.trim(), address: $('#caddr').value.trim(), pub: $('#cpub').value.trim(), endpoint: $('#cep').value.trim(), all: $('#call').checked }); await K.apply(true); }, 'Klienti VPN u ruajt');
     } };
 }
+// files to and from the device through cgi-io (upload / backup), with the session's rights
+async function upload(file, path) {
+  const fd = new FormData(); fd.append('sessionid', K.sid); fd.append('filename', path); fd.append('filedata', file);
+  const r = await fetch('/cgi-bin/cgi-upload', { method: 'POST', body: fd });
+  if (!r.ok) throw new Error(`Ngarkimi dështoi (${r.status})`);
+}
+async function pBackup() {
+  return { html: `<h2>Backup / Rikthim</h2><div class="grid"><div class="card"><h4>Backup</h4><p class="note">Ruan të gjitha cilësimet në një skedar në këtë kompjuter (përmban edhe fjalëkalimet e Wi-Fi: ruaje në vend të sigurt).</p><button class="btn" id="bk">Shkarko backup-in</button></div>
+    <div class="card"><h4>Rikthim</h4><p class="note">Zgjidh një backup të KullaBox-it; pajisja i merr cilësimet dhe riniset.</p><input id="rf" type="file" accept=".tar.gz,.tgz"><div class="row" style="margin-top:10px"><button class="btn" id="rs">Rikthe dhe rinis</button></div></div></div>`,
+    bind: () => {
+      $('#bk').onclick = () => run(async () => {
+        const fd = new FormData(); fd.append('sessionid', K.sid);
+        const r = await fetch('/cgi-bin/cgi-backup', { method: 'POST', body: fd });
+        if (!r.ok) throw new Error(`Backup-i dështoi (${r.status})`);
+        const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob());
+        a.download = `kullabox-backup-${new Date().toISOString().slice(0, 10)}.tar.gz`; a.click();
+      }, 'Backup-i u shkarkua');
+      $('#rs').onclick = () => run(async () => {
+        const f = $('#rf').files[0]; if (!f) throw new Error('Zgjidh skedarin e backup-it');
+        await upload(f, '/tmp/backup.tar.gz');
+        const r = await K.plugin('restore'); if (!r.result) throw new Error('Backup-i s\'u pranua: ' + (r.error || ''));
+      }, 'Cilësimet u rikthyen; pajisja po riniset');
+    } };
+}
+async function pFirmware() {
+  const ab = await K.plugin('about').catch(() => ({}));
+  return { html: `<h2>Firmware</h2><div class="card"><dl class="kv"><dt>Versioni</dt><dd>${esc(ab.version || 'KullaBox')}${ab.base ? ` (baza ${esc(ab.base)})` : ''}</dd></dl>
+    <div class="row" style="margin-top:14px"><input id="ff" type="file" accept=".bin"></div>
+    <label class="row" style="gap:8px;margin:10px 0"><input id="fk" type="checkbox" checked> Mbaj cilësimet</label>
+    <div class="row"><button class="btn ghost" id="fc">Ngarko dhe kontrollo</button><button class="btn" id="fi" disabled>Instalo</button></div>
+    <pre id="fo" hidden></pre><p class="note">Mos e fik pajisjen gjatë instalimit (3–4 minuta); pastaj kjo faqe lidhet vetë.</p></div>`,
+    bind: () => {
+      $('#fc').onclick = () => run(async () => {
+        const f = $('#ff').files[0]; if (!f) throw new Error('Zgjidh skedarin e firmware-it');
+        $('#fo').hidden = false; $('#fo').textContent = `Po ngarkohet ${(f.size / 1048576).toFixed(1)} MB…`;
+        await upload(f, '/tmp/firmware.bin');
+        const r = await K.plugin('firmwareCheck');
+        $('#fo').textContent = r.valid ? `Imazhi është i vlefshëm për këtë pajisje (${(r.size / 1048576).toFixed(1)} MB).` : `Imazhi u refuzua:\n${r.output || r.error || ''}`;
+        $('#fi').disabled = !r.valid;
+      }, null);
+      $('#fi').onclick = () => run(async () => {
+        const r = await K.plugin('upgrade', { keep: $('#fk').checked }); if (!r.result) throw new Error(r.error || 'Instalimi dështoi');
+        $('#fo').textContent = 'Po instalohet… mos e fik pajisjen.';
+        await sleep(90000);
+        for (let i = 0; i < 60; i++) { try { await fetch('/kullabox/', { cache: 'no-store' }); location.reload(); return; } catch (e) { await sleep(5000); } }
+      }, null);
+    } };
+}
 const WIP = key => ({ html: `<h2>${TITLE[key] || key}</h2><div class="card"><span class="pill offp wip">Lidhet në hapin tjetër</span><p class="note">Kjo faqe s'është lidhur ende me sistemin.</p></div>` });
 
 async function pageFor(p, s) {
@@ -320,7 +368,9 @@ async function pageFor(p, s) {
         await K.set('network', 'lan', { ipaddr: [`${ip}/${maskToPfx(m)}`] }); await K.del('network', 'lan', 'netmask').catch(() => {}); await K.apply(true); }, 'LAN u ruajt'); } }; }
   if (s === 'dmz') { const ip = await dmzGet(); return { html: `<h2>DMZ</h2><div class="card"><div class="form"><label for="dmz">IP e hostit DMZ</label><div><input id="dmz" value="${esc(ip)}" placeholder="bosh = fikur"><div class="note">Të gjitha portat nga interneti shkojnë te kjo pajisje.</div></div><span></span><div><button class="btn" id="save">Ruaj dhe zbato</button></div></div></div>`,
     bind: () => { $('#save').onclick = () => run(async () => { const v = $('#dmz').value.trim(); if (v && ip4(v)) throw new Error(ip4(v)); await dmzSet(v); await K.apply(); }, 'DMZ u ruajt'); } }; }
-  if (['reboot', 'reset', 'backup', 'firmware'].includes(s)) return pAction(s);
+  if (s === 'backup') return pBackup();
+  if (s === 'firmware') return pFirmware();
+  if (['reboot', 'reset'].includes(s)) return pAction(s);
   if (LISTS[s]) return pList(s);
   if (FORMS[s]) return pForm(s, FORMS[s](), { risky: ['lan'].includes(s), create: s === 'ddns' ? { ddns: 'service' } : undefined });
   return WIP(s);

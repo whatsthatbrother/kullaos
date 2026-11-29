@@ -154,8 +154,17 @@ def call(sid, obj, method, p):
             {"ssid": "Kafe", "bssid": "F0:9F:C2:00:00:02", "channel": 149, "signal": -82, "encryption": {"enabled": False}}]}]
     if obj == "luci-rpc" and method == "getHostHints":
         return [0, {"AA:BB:CC:00:00:01": {"ipaddrs": ["192.168.1.100"], "name": "pajisja-1"}, "AA:BB:CC:00:00:02": {"ipaddrs": ["192.168.1.101"]}}]
-    if obj == "luci" and method == "setPassword":
-        return [0, {"result": True}]
+    if obj == "kullabox":
+        if method == "about":
+            return [0, {"version": "KullaBox 1.0", "base": "25.12.6"}]
+        if method == "hosts":
+            return [0, {"hosts": {"aa:bb:cc:00:00:01": {"ip": "192.168.1.100", "name": "pajisja-1"}, "aa:bb:cc:00:00:02": {"ip": "192.168.1.101", "name": ""}}}]
+        if method == "setPassword":
+            return [0, {"result": 8 <= len(p.get("password", "")) <= 64}]
+        if method == "firmwareCheck":
+            return [0, {"valid": True, "size": 11010326, "output": ""}]
+        if method in ("upgrade", "restore"):
+            return [0, {"result": True}]
     if obj == "file" and method == "exec":
         cmd = p.get("command"); a = p.get("params", [])
         out = {"/bin/ping": "PING %s: 56 data bytes\n64 bytes from %s: seq=0 ttl=117 time=8.1 ms\n\n--- ping statistics ---\n4 packets transmitted, 4 packets received, 0%% packet loss" % (a[-1:] * 2 or ("?", "?")),

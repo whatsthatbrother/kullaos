@@ -5,7 +5,7 @@ Prototipi i miratuar: https://claude.ai/artifact/FJCt2A4V3wgRMHxz4WDRgx
 
 ## Arkitektura
 - **Sistemi:** OpenWrt 25.12.6 zyrtar, i ndërtuar me image builder-in (`build/image.sh`). Asnjë kernel apo drejtues i ndryshuar.
-- **Faqja:** skedarë statikë (HTML/CSS/JS) te `/www/kullabox/`, të shërbyer nga `uhttpd`. LuCI mbetet te `/cgi-bin/luci` si rezervë.
+- **Faqja:** skedarë statikë (HTML/CSS/JS) te `/www/kullabox/`, të shërbyer nga `uhttpd`. Pa LuCI: çdo funksion (edhe backup, rikthimi dhe firmware) është brenda KullaBox-it.
 - **Lidhja me sistemin:** JSON-RPC i `ubus` (`/ubus`) me sesionet e `rpcd` (hyrja me përdoruesin `root`).
   - cilësimet lexohen/shkruhen te `uci` standard i OpenWrt-së (asnjë format i vetin);
   - veprimet që s'janë në uci (mënyra e punës, skanimi i Wi-Fi, diagnostika, zbatimi me kthim automatik) janë te `rpcd` plugin-i `files/usr/libexec/rpcd/kullabox`.
