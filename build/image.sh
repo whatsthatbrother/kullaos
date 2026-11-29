@@ -5,7 +5,7 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 SRC="${SRC:-$(cd "$(dirname "$0")/.." && pwd)}"
 IB=~/owrt/ib; O=~/owrt/cudyui-img; F=$(mktemp -d)
 cp -r "$SRC/files/." "$F/"; mkdir -p "$F/www/kullabox"; cp -r "$SRC/www/kullabox/." "$F/www/kullabox/"
-find "$F" -type f \( -name '*.sh' -o -path '*/libexec/*' -o -path '*/uci-defaults/*' \) -exec sed -i 's/\r$//' {} + -exec chmod 755 {} +
+find "$F" -type f \( -name '*.sh' -o -path '*/libexec/*' -o -path '*/uci-defaults/*' -o -name '*.uc' -o -name '*.json' -o -name kullabox_version \) -exec sed -i 's/\r$//' {} + -exec chmod 755 {} +
 # no LuCI: the web server, its ubus bridge, rpcd with the modules KullaBox uses, cgi-io for files, HTTPS
 P="-luci -luci-ssl uhttpd uhttpd-mod-ubus rpcd rpcd-mod-file rpcd-mod-iwinfo rpcd-mod-ucode cgi-io px5g-mbedtls libustream-mbedtls wpad-mbedtls -wpad-basic-mbedtls relayd wireguard-tools kmod-wireguard openvpn-mbedtls xl2tpd ppp-mod-pptp ddns-scripts miniupnpd-nftables igmpproxy https-dns-proxy etherwake"
 rm -rf "$O"; mkdir -p "$O"
