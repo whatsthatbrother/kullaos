@@ -71,6 +71,11 @@ const methods = {
 					out[m].dev = f[5];
 				}
 			}
+			// Wi-Fi clients seen on the bridge (AP mode: their IPs come from their own traffic)
+			for (let l in split(sh('nft list set bridge kb_seen seen 2>/dev/null').output, ',')) {
+				const m = match(l, /([0-9a-f]{2}(:[0-9a-f]{2}){5}) \. ([0-9.]+)/);
+				if (m && !match(m[3], /^169\.254\./)) { const k = lc(m[1]); out[k] = out[k] || { name: '' }; if (!out[k].ip) out[k].ip = m[3]; }
+			}
 			return { hosts: out };
 		}
 	},

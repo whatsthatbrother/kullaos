@@ -178,18 +178,17 @@ async function panelHtml() {
   return `<div class="card devpanel">${panelSvg()}<div class="pinfos">${PANEL_PORTS.map(n => `<div class="pinfo" data-port="${n}"></div>`).join('')}</div></div>`;
 }
 // Health: temperatures (CPU, each Wi-Fi radio), RAM, storage, connections
-async function healthCard(ramPct) {
-  let h = {}; try { h = await K.plugin('health'); } catch (e) { return ''; }
+async function healthRows(ramPct, ramMB) {
+  let h = {}; try { h = await K.plugin('health'); } catch (e) { /* plugin missing: RAM only */ }
   const bar = (pct, warn = 80) => `<span class="hbar"><i style="width:${Math.min(100, pct)}%" class="${pct >= warn ? 'hot' : ''}"></i></span>`;
   const temp = t => t == null ? '–' : `<span class="pill ${t >= 85 ? 'bad' : t >= 70 ? 'warnp' : 'ok'}">${t.toFixed(0)} °C</span>`;
   const st = h.storage || {}, stPct = st.total ? Math.round(100 * st.used / st.total) : 0;
   const ct = h.conntrack || {}, ctPct = ct.max ? Math.round(100 * ct.count / ct.max) : 0;
-  return `<div class="card"><h4>Shëndeti</h4><dl class="kv">
-    <dt>CPU</dt><dd>${temp(h.cpu)}</dd>
+  return `<dt>CPU</dt><dd>${temp(h.cpu)}</dd>
     ${(h.wifi || []).map(w => `<dt>Wi-Fi ${esc(w.band)}</dt><dd>${temp(w.temp)}</dd>`).join('')}
-    <dt>RAM</dt><dd>${bar(ramPct)} ${ramPct}%</dd>
-    <dt>Hapësira</dt><dd>${bar(stPct)} ${(st.used / 1024).toFixed(1)} / ${(st.total / 1024).toFixed(1)} MB</dd>
-    <dt>Lidhjet</dt><dd>${bar(ctPct)} ${ct.count || 0} / ${ct.max || 0}</dd></dl></div>`;
+    <dt>RAM</dt><dd>${bar(ramPct)} ${ramPct}% e ${ramMB} MB</dd>
+    ${h.storage ? `<dt>Hapësira</dt><dd>${bar(stPct)} ${(st.used / 1024).toFixed(1)} / ${(st.total / 1024).toFixed(1)} MB</dd>` : ''}
+    ${h.storage ? `<dt>Lidhjet</dt><dd>${bar(ctPct)} ${ct.count || 0} / ${ct.max || 0}</dd>` : ''}`;
 }
 async function portsSummary() {
   let g; try { g = await vlanGet(); } catch (e) { return ''; }
@@ -211,10 +210,9 @@ async function pStatus() {
     <dt>Lloji</dt><dd>${esc(wan.proto || '–')}</dd><dt>IP</dt><dd>${a4(wan) ? `${a4(wan).address}/${a4(wan).mask}` : '–'}</dd><dt>Gateway</dt><dd>${esc(gw(wan) || '–')}</dd>
     <dt>DNS</dt><dd>${esc((wan['dns-server'] || []).join(', ') || '–')}</dd></dl></div>` : ''}
   <div class="card"><h4>LAN</h4><dl class="kv"><dt>IP</dt><dd>${a4(lan) ? `${a4(lan).address}/${a4(lan).mask}` : '–'}</dd><dt>Pajisje të njohura</dt><dd>${Object.keys(hosts).length}</dd></dl></div>
-  <div class="card"><h4>Sistemi</h4><dl class="kv"><dt>Mënyra</dt><dd>${MODES[mode]}</dd><dt>Modeli</dt><dd>${esc(board.model || '')}</dd><dt>Softueri</dt><dd>${esc(about.version || 'KullaBox')}</dd>
-   <dt>Ngarkesa</dt><dd>${((info.load || [0])[0] / 65536).toFixed(2)}</dd><dt>RAM</dt><dd>${used}% e ${Math.round((mem.total || 0) / 1048576)} MB</dd>
-    <dt>Ndezur prej</dt><dd>${up(info.uptime || 0)}</dd></dl></div>
-  ${await healthCard(used)}</div>
+  <div class="card"><h4>Sistemi dhe shëndeti</h4><dl class="kv"><dt>Mënyra</dt><dd>${MODES[mode]}</dd><dt>Modeli</dt><dd>${esc(board.model || '')}</dd><dt>Softueri</dt><dd>${esc(about.version || 'KullaBox')}</dd>
+   <dt>Ndezur prej</dt><dd>${up(info.uptime || 0)}</dd><dt>Ngarkesa</dt><dd>${((info.load || [0])[0] / 65536).toFixed(2)}</dd>
+    ${await healthRows(used, Math.round((mem.total || 0) / 1048576))}</dl></div></div>
   ${await statusMore()}`;
 }
 async function pForm(key, fields, opts = {}) {
@@ -317,7 +315,7 @@ async function pAction(key) {
 }
 async function pDiag(key) {
   if (key === 'syslog') { const log = await exec('/sbin/logread', ['-l', '200']); return { html: `<h2>Regjistri i sistemit</h2><div class="card"><div class="row" style="margin-bottom:8px"><button class="btn ghost" onclick="downloadReport()">Shkarko</button></div><pre>${esc(log)}</pre></div>` }; }
-  return { html: `<h2>${TITLE[key]}</h2><div class="card"><div class="row"><input id="host" value="${key === 'nslookup' ? 'openwrt.org' : '8.8.8.8'}" style="max-width:240px"><button class="btn" id="go">Nise</button></div><pre id="out">…</pre></div>`,
+  return { html: `<h2>${TITLE[key]}</h2><div class="card"><div class="row"><input id="host" value="${key === 'nslookup' ? 'google.com' : '8.8.8.8'}" style="max-width:240px"><button class="btn" id="go">Nise</button></div><pre id="out">…</pre></div>`,
     bind: () => { $('#go').onclick = () => run(async () => { $('#out').textContent = 'Duke punuar…'; const h = $('#host').value.trim(); if (!/^[A-Za-z0-9.:-]+$/.test(h)) throw new Error('Adresë e pavlefshme'); $('#out').textContent = await exec({ ping: '/bin/ping', traceroute: '/usr/bin/traceroute', nslookup: '/usr/bin/nslookup' }[key], key === 'ping' ? ['-c', '4', '-W', '2', h] : key === 'traceroute' ? ['-w', '2', '-q', '1', '-m', '15', h] : [h]); }, null); } };
 }
 // Quick Setup pictures: what each mode connects to what (24x24 grid, drawn with the tile stroke style)
@@ -446,10 +444,11 @@ async function pFirmware() {
     <div id="fkp" class="row" style="gap:8px" hidden><input id="fkpw" type="password" placeholder="Fjalëkalimi i root" autocomplete="current-password"><button class="btn ghost" id="fkok">Konfirmo</button></div>
     <p class="note">Pa këtë, pajisja kthehet në cilësimet e fabrikës. Për ta fikur kërkohet fjalëkalimi i root.</p>
     <div class="row" style="margin-top:10px"><button class="btn ghost" id="uc">Kontrollo online</button><button class="btn" id="ud" hidden>Shkarko përditësimin</button></div>
+    <div id="wn" class="whatsnew" hidden></div>
     <h3>Nga skedari</h3><div class="row"><input id="ff" type="file" accept=".bin"></div>
     <div class="row" style="margin-top:10px"><button class="btn ghost" id="fc">Ngarko dhe kontrollo</button><button class="btn" id="fi" disabled>Instalo</button></div>
     <pre id="fo" hidden></pre><p class="note">Mos e fik pajisjen gjatë instalimit (3–4 minuta); pastaj kjo faqe lidhet vetë.</p></div>
-    <div class="card"><h3 style="margin-top:0">Ndryshimet</h3><div id="cl"><p class="note">Duke lexuar…</p></div></div>`,
+    <div class="card"><h3 style="margin-top:0">Ndryshimet · Versioni aktual</h3><div id="cl"><p class="note">Duke lexuar…</p></div></div>`,
     bind: () => {
       let keepOff = false;
       $('#fk').onchange = () => { if (!$('#fk').checked && !keepOff) { $('#fk').checked = true; $('#fkp').hidden = false; $('#fkpw').focus(); } else if ($('#fk').checked) keepOff = false; };
@@ -461,7 +460,7 @@ async function pFirmware() {
         keepOff = true; $('#fk').checked = false; $('#fkp').hidden = true;
       }, null);
       K.plugin('changelog').then(c => {
-        $('#cl').innerHTML = c.releases?.length ? c.releases.map(x => `<div class="cl"><b>${esc(x.name)}</b> <span class="note">${esc(x.date)}</span><div>${esc(x.notes).replace(/\n/g, '<br>')}</div></div>`).join('')
+        $('#cl').innerHTML = c.releases?.length ? c.releases.slice(0, 1).map(x => `<div class="cl"><b>${esc(x.name)}</b> <span class="note">${esc(x.date)}</span><div>${esc(x.notes).replace(/\n/g, '<br>')}</div></div>`).join('')
           : `<p class="note">${esc(tr("Ndryshimet s'u lexuan") + (c.error ? ': ' + c.error : ''))}</p>`;
       }).catch(e => { $('#cl').innerHTML = `<p class="note">${esc(e.message)}</p>`; });
       $('#uc').onclick = () => run(async () => {
@@ -473,11 +472,13 @@ async function pFirmware() {
           $('#fo').textContent = $('#fo').textContent.replace('Diagnosis…', 'Diagnosis:\n' + Object.entries(d).map(([k, v]) => `${k}: ${v}`).join('\n'));
           return; }
         const newer = r.latest && r.latest !== r.current;
-        $('#fo').textContent = tr(newer ? `Ka version të ri: ${r.latest}${r.notes ? '\n' + r.notes : ''}` : `Je në versionin më të ri (${r.current}).`);
+        $('#wn').hidden = !newer; $('#fo').hidden = newer;
+        if (newer) $('#wn').innerHTML = `<div class="wn-tag">${esc(tr('Çfarë ka të re'))}</div><div class="wn-title">${esc(r.latest)}</div>${r.notes ? `<ul>${r.notes.split(/\n|;\s*/).filter(x => x.trim()).map(x => `<li>${esc(x.trim().replace(/\.$/, ''))}</li>`).join('')}</ul>` : ''}`;
+        else $('#fo').textContent = tr(`Je në versionin më të ri (${r.current}).`);
         $('#ud').hidden = !newer;
       }, null);
       $('#ud').onclick = () => run(async () => {
-        $('#fo').textContent = tr('Po shkarkohet…');
+        $('#fo').hidden = false; $('#fo').textContent = tr('Po shkarkohet…');
         const r = await K.plugin('updateDownload');
         $('#fo').textContent = tr(r.valid ? `${r.version} u shkarkua dhe u kontrollua (${(r.size / 1048576).toFixed(1)} MB). Shtyp Instalo.` : `Shkarkimi dështoi: ${r.error || r.output || ''}`);
         $('#fi').disabled = !r.valid;

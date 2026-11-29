@@ -1,0 +1,18 @@
+# KullaBox: learns which IP each Wi-Fi client uses, from the clients' own traffic through the bridge
+# (in AP mode the device has no address on the clients' VLAN, so it can't ask them).
+table bridge kb_seen {
+	set seen {
+		type ether_addr . ipv4_addr
+		flags dynamic,timeout
+		timeout 2h
+		size 1024
+	}
+	chain fwd {
+		type filter hook forward priority 0; policy accept;
+		iifname "phy*" ether type ip ip saddr != 0.0.0.0 add @seen { ether saddr . ip saddr }
+	}
+	chain inp {
+		type filter hook input priority 0; policy accept;
+		iifname "phy*" ether type ip ip saddr != 0.0.0.0 add @seen { ether saddr . ip saddr }
+	}
+}

@@ -290,6 +290,9 @@ const FEAT = {
     for (const d of devs) {
       let cl = {}; try { cl = (await K.call(`hostapd.${d}`, 'get_clients')).clients || {}; } catch (e) { continue; }
       let ssid = ''; try { ssid = (await K.call('iwinfo', 'info', { device: d })).ssid || ''; } catch (e) { /* no info */ }
+      // hostapd on 25.12 has no connected time; iwinfo's station list does
+      let al = []; try { al = (await K.call('iwinfo', 'assoclist', { device: d })).results || []; } catch (e) { /* none */ }
+      for (const st of al) { const m = Object.keys(cl).find(k => k.toLowerCase() === String(st.mac).toLowerCase()); if (m && !cl[m].connected_time) cl[m].connected_time = st.connected_time || st.connected || 0; }
       for (const [mac, c] of Object.entries(cl)) rows.push({ dev: d, mac: mac.toLowerCase(), c, ssid, band: d.startsWith('phy0') ? '2.4 GHz' : '5 GHz' });
     }
     const blocked = [...new Set(['default_radio0', 'default_radio1'].flatMap(s => wl[s] && wl[s].macfilter === 'deny' ? asList(wl[s].maclist) : []))];
