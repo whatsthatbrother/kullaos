@@ -74,10 +74,17 @@ th{font-weight:600;color:var(--muted);font-size:12px;text-transform:uppercase;le
 .cell.u{background:var(--ok-soft);color:var(--ok);border-color:transparent}.cell.t{background:var(--brand-soft);color:var(--brand-strong);border-color:transparent}
 .note{font-size:13px;color:var(--muted);margin-top:10px}
 pre{font:12.5px/1.5 var(--f-mono);background:rgba(255,255,255,.65);border:1px solid var(--line);padding:12px;border-radius:var(--r-sm);overflow-x:auto;margin:12px 0 0;white-space:pre-wrap}
-.modes{display:grid;gap:10px;max-width:600px}
-.mode{display:flex;gap:12px;align-items:center;border:1px solid var(--line);border-radius:16px;padding:12px 14px;cursor:pointer;background:rgba(255,255,255,.6)}
+.modes{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(170px,1fr))}
+.mode{position:relative;display:flex;flex-direction:column;gap:6px;align-items:center;text-align:center;transition:transform .15s,box-shadow .15s;border:1px solid var(--line);border-radius:16px;padding:12px 14px;cursor:pointer;background:rgba(255,255,255,.6)}
 .mode.sel{border-color:var(--brand);background:var(--brand-soft)}
-.mode small{display:block;color:var(--muted)}
+.mode small{display:block;color:var(--muted);font-size:12px;line-height:1.35}
+.mode input{position:absolute;top:12px;left:12px;accent-color:var(--brand)}
+.mode:hover{transform:translateY(-2px);box-shadow:0 10px 24px rgba(240,120,30,.14)}
+.mpic{display:block;width:100%;max-width:150px;color:#b9b2ab;margin:6px 0 2px}.mpic svg{width:100%;height:auto}
+.mode.sel .mpic,.mode:has(input:checked) .mpic{color:var(--brand)}
+.mode:has(input:checked){border-color:var(--brand);background:var(--brand-soft)}
+#logout{background:linear-gradient(135deg,#ff8a3d,#f0442e);color:#fff;border:0;box-shadow:0 6px 16px rgba(240,68,46,.28)}
+#logout:hover{filter:brightness(1.05)}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(24px + env(safe-area-inset-bottom,0px));background:rgba(31,26,23,.86);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);color:#fff;padding:11px 18px;border-radius:99px;font-size:14px;z-index:5;box-shadow:0 10px 30px rgba(0,0,0,.2)}
 @media (prefers-reduced-motion:no-preference){.tile .ic{transition:transform .18s}.tile:hover .ic{transform:translateY(-3px) scale(1.03)}}
 .login{max-width:380px;margin:70px auto}

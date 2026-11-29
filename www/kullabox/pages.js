@@ -267,8 +267,31 @@ async function pDiag(key) {
   return { html: `<h2>${TITLE[key]}</h2><div class="card"><div class="row"><input id="host" value="${key === 'nslookup' ? 'openwrt.org' : '8.8.8.8'}" style="max-width:240px"><button class="btn" id="go">Nise</button></div><pre id="out">…</pre></div>`,
     bind: () => { $('#go').onclick = () => run(async () => { $('#out').textContent = 'Duke punuar…'; const h = $('#host').value.trim(); if (!/^[A-Za-z0-9.:-]+$/.test(h)) throw new Error('Adresë e pavlefshme'); $('#out').textContent = await exec({ ping: '/bin/ping', traceroute: '/usr/bin/traceroute', nslookup: '/usr/bin/nslookup' }[key], key === 'ping' ? ['-c', '4', '-W', '2', h] : key === 'traceroute' ? ['-w', '2', '-q', '1', '-m', '15', h] : [h]); }, null); } };
 }
+// Quick Setup pictures: what each mode connects to what (24x24 grid, drawn with the tile stroke style)
+const MP = (body) => `<svg viewBox="0 0 64 40" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+const GLOBE = '<circle cx="8" cy="20" r="6"/><path d="M2 20h12M8 14c2.5 2 2.5 10 0 12M8 14c-2.5 2-2.5 10 0 12"/>';
+const BOX = (x) => `<rect x="${x}" y="22" width="16" height="9" rx="2.5"/><path d="M${x + 4} 22l-2-7M${x + 12} 22l2-7"/><circle cx="${x + 5}" cy="26.5" r="1"/>`;
+const WAVES = (x) => `<path d="M${x} 13a6 6 0 0 1 8 0M${x - 2} 9.5a10 10 0 0 1 12 0"/>`;
+const PHONE = '<rect x="52" y="17" width="9" height="15" rx="2"/><path d="M55.5 29h2"/>';
+const PC = '<rect x="50" y="16" width="13" height="10" rx="1.5"/><path d="M56.5 26v4M53 31h7"/>';
+const CABLE = (a, b) => `<path d="M${a} 26.5H${b}"/>`;
+const AIR = (a, b) => `<path d="M${a} 26.5H${b}" stroke-dasharray="2 3"/>`;
+const MODEPIC = {
+  router: MP(GLOBE + CABLE(14, 24) + BOX(24) + WAVES(28) + AIR(40, 50) + PHONE),
+  ap: MP(BOX(2) + CABLE(18, 24) + BOX(24) + WAVES(28) + AIR(40, 50) + PHONE),
+  ext: MP(BOX(2) + WAVES(6) + AIR(18, 24) + BOX(24) + WAVES(28) + AIR(40, 50) + PHONE),
+  wisp: MP(GLOBE + AIR(14, 24) + BOX(24) + WAVES(28) + AIR(40, 50) + PHONE),
+  client: MP(BOX(2) + WAVES(6) + AIR(18, 24) + BOX(24) + CABLE(40, 50) + PC),
+};
+const MODEDESC = {
+  router: 'Interneti vjen me kabllo te WAN; pajisja bën rrjetin e vet.',
+  ap: 'Lidhet me kabllo te ruteri kryesor dhe jep Wi-Fi.',
+  ext: 'Merr Wi-Fi nga ruteri kryesor dhe e zgjeron.',
+  wisp: 'Interneti vjen me Wi-Fi nga ofruesi; pajisja bën rrjetin e vet.',
+  client: 'Merr Wi-Fi dhe e jep me kabllo te pajisjet.',
+};
 async function pMode() {
-  return { html: `<h2>Konfigurimi i shpejtë</h2><div class="card"><div class="modes">${Object.entries(MODES).map(([k, v]) => `<label class="mode${k === mode ? ' sel' : ''}"><input type="radio" name="m" value="${k}" ${k === mode ? 'checked' : ''}><div><b>${v}</b></div></label>`).join('')}</div>
+  return { html: `<h2>Konfigurimi i shpejtë</h2><div class="card"><div class="modes">${Object.entries(MODES).map(([k, v]) => `<label class="mode${k === mode ? ' sel' : ''}"><input type="radio" name="m" value="${k}" ${k === mode ? 'checked' : ''}><span class="mpic">${MODEPIC[k]}</span><b>${v}</b><small>${MODEDESC[k]}</small></label>`).join('')}</div>
     <div class="row" style="margin-top:14px"><button class="btn" id="setmode">Ndrysho mënyrën</button></div>
     <p class="note">Ndryshimi i mënyrës ndryshon rrjetin: zbatohet me kthim automatik pas 90 s nëse faqja s'e konfirmon. Në AP/Zgjerues/Klient adresa e pajisjes merret nga ruteri kryesor.</p></div>`,
     bind: () => { $('#setmode').onclick = () => run(async () => { const m = document.querySelector('input[name=m]:checked').value; await modeSet(m); await K.apply(true); mode = m; }, 'Mënyra u ndryshua'); } };
@@ -373,8 +396,9 @@ async function pFirmware() {
     <pre id="fo" hidden></pre><p class="note">Mos e fik pajisjen gjatë instalimit (3–4 minuta); pastaj kjo faqe lidhet vetë.</p></div>`,
     bind: () => {
       $('#uc').onclick = () => run(async () => {
-        const r = await K.plugin('updateCheck'); $('#fo').hidden = false;
-        if (r.error) throw new Error('Kontrolli online dështoi: ' + r.error);
+        $('#fo').hidden = false; $('#fo').textContent = tr('Po kontrollohet…');
+        let r; try { r = await K.plugin('updateCheck'); } catch (e) { r = { error: e.message || String(e) }; }
+        if (r.error || !r.latest) { $('#fo').textContent = tr('Kontrolli online dështoi: ' + (r.error || 'no answer')); return; }
         const newer = r.latest && r.latest !== r.current;
         $('#fo').textContent = tr(newer ? `Ka version të ri: ${r.latest}${r.notes ? '\n' + r.notes : ''}` : `Je në versionin më të ri (${r.current}).`);
         $('#ud').hidden = !newer;
