@@ -389,12 +389,28 @@ async function pBackup() {
 async function pFirmware() {
   const ab = await K.plugin('about').catch(() => ({}));
   return { html: `<h2>Firmware</h2><div class="card"><dl class="kv"><dt>Versioni</dt><dd>${esc(ab.version || 'KullaBox')}</dd></dl>
-    <div class="row" style="margin-top:14px"><button class="btn ghost" id="uc">Kontrollo online</button><button class="btn" id="ud" hidden>Shkarko përditësimin</button></div>
+    <label class="row" style="gap:8px;margin:14px 0 4px"><input id="fk" type="checkbox" checked> Mbaj cilësimet</label>
+    <div id="fkp" class="row" style="gap:8px" hidden><input id="fkpw" type="password" placeholder="Fjalëkalimi i root" autocomplete="current-password"><button class="btn ghost" id="fkok">Konfirmo</button></div>
+    <p class="note">Pa këtë, pajisja kthehet në cilësimet e fabrikës. Për ta fikur kërkohet fjalëkalimi i root.</p>
+    <div class="row" style="margin-top:10px"><button class="btn ghost" id="uc">Kontrollo online</button><button class="btn" id="ud" hidden>Shkarko përditësimin</button></div>
     <h3>Nga skedari</h3><div class="row"><input id="ff" type="file" accept=".bin"></div>
-    <label class="row" style="gap:8px;margin:10px 0"><input id="fk" type="checkbox" checked> Mbaj cilësimet</label>
-    <div class="row"><button class="btn ghost" id="fc">Ngarko dhe kontrollo</button><button class="btn" id="fi" disabled>Instalo</button></div>
-    <pre id="fo" hidden></pre><p class="note">Mos e fik pajisjen gjatë instalimit (3–4 minuta); pastaj kjo faqe lidhet vetë.</p></div>`,
+    <div class="row" style="margin-top:10px"><button class="btn ghost" id="fc">Ngarko dhe kontrollo</button><button class="btn" id="fi" disabled>Instalo</button></div>
+    <pre id="fo" hidden></pre><p class="note">Mos e fik pajisjen gjatë instalimit (3–4 minuta); pastaj kjo faqe lidhet vetë.</p></div>
+    <div class="card"><h3 style="margin-top:0">Ndryshimet</h3><div id="cl"><p class="note">Duke lexuar…</p></div></div>`,
     bind: () => {
+      let keepOff = false;
+      $('#fk').onchange = () => { if (!$('#fk').checked && !keepOff) { $('#fk').checked = true; $('#fkp').hidden = false; $('#fkpw').focus(); } else if ($('#fk').checked) keepOff = false; };
+      $('#fkok').onclick = () => run(async () => {
+        const r = await fetch('/ubus', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'call', params: ['00000000000000000000000000000000', 'session', 'login', { username: 'root', password: $('#fkpw').value, timeout: 1 }] }) }).then(x => x.json());
+        $('#fkpw').value = '';
+        if (r.result?.[0] !== 0) throw new Error('Fjalëkalimi është gabim');
+        keepOff = true; $('#fk').checked = false; $('#fkp').hidden = true;
+      }, null);
+      K.plugin('changelog').then(c => {
+        $('#cl').innerHTML = c.releases?.length ? c.releases.map(x => `<div class="cl"><b>${esc(x.name)}</b> <span class="note">${esc(x.date)}</span><div>${esc(x.notes).replace(/\n/g, '<br>')}</div></div>`).join('')
+          : `<p class="note">${esc(tr("Ndryshimet s'u lexuan") + (c.error ? ': ' + c.error : ''))}</p>`;
+      }).catch(e => { $('#cl').innerHTML = `<p class="note">${esc(e.message)}</p>`; });
       $('#uc').onclick = () => run(async () => {
         $('#fo').hidden = false; $('#fo').textContent = tr('Po kontrollohet…');
         let r; try { r = await K.plugin('updateCheck'); } catch (e) { r = { error: e.message || String(e) }; }
@@ -422,6 +438,7 @@ async function pFirmware() {
         $('#fi').disabled = !r.valid;
       }, null);
       $('#fi').onclick = () => run(async () => {
+        if (!$('#fk').checked && !keepOff) throw new Error('Fjalëkalimi i root kërkohet');
         const r = await K.plugin('upgrade', { keep: $('#fk').checked }); if (!r.result) throw new Error(r.error || 'Instalimi dështoi');
         $('#fo').textContent = 'Po instalohet… mos e fik pajisjen.';
         await sleep(90000);

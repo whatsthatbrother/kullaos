@@ -87,6 +87,7 @@ pre{font:12.5px/1.5 var(--f-mono);background:rgba(255,255,255,.65);border:1px so
 .mode.cur .mpic{color:#2f7bf5}
 .mode.cur:has(input:checked){border-color:#2f7bf5;background:rgba(47,123,245,.1)}
 .curtag{position:absolute;top:10px;right:10px;background:#2f7bf5;color:#fff;font-size:11px;font-weight:600;padding:2px 9px;border-radius:999px}
+.cl{padding:10px 0;border-bottom:1px solid var(--line)}.cl:last-child{border:0}.cl div{margin-top:4px;font-size:13px}
 #logout{background:linear-gradient(135deg,#ff8a3d,#f0442e);color:#fff;border:0;box-shadow:0 6px 16px rgba(240,68,46,.28)}
 #logout:hover{filter:brightness(1.05)}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(24px + env(safe-area-inset-bottom,0px));background:rgba(31,26,23,.86);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);color:#fff;padding:11px 18px;border-radius:99px;font-size:14px;z-index:5;box-shadow:0 10px 30px rgba(0,0,0,.2)}

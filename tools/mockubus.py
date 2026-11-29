@@ -175,6 +175,8 @@ def call(sid, obj, method, p):
             return [0, {"result": 8 <= len(p.get("password", "")) <= 64}]
         if method == "firmwareCheck":
             return [0, {"valid": True, "size": 11010326, "output": ""}]
+        if method == "changelog":
+            return [0, {"releases": [{"name": "KullaBox 1.13", "date": "2026-11-29", "notes": "Online updates through api.github.com."}, {"name": "KullaBox 1.12", "date": "2026-11-29", "notes": "Update diagnosis."}]}]
         if method == "updateCheck":
             return [0, {"current": "KullaBox 1.6", "latest": "KullaBox 1.7", "notes": "test"}]
         if method == "updateDownload":

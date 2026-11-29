@@ -95,7 +95,7 @@
 					"restore",
 					"setPassword",
 					"setTime",
-					"upgrade", "updateCheck", "updateDiag", "updateDownload",
+					"upgrade", "updateCheck", "updateDiag", "changelog", "updateDownload",
 					"wps"
 				],
 				"hostapd.*": [

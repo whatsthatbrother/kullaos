@@ -110,6 +110,17 @@ const methods = {
 			return out;
 		}
 	},
+	// the last releases (name, date, notes) for the Firmware page's changelog
+	changelog: {
+		call: function() {
+			const repo = trim(sh('uci -q get kullabox.main.repo').output);
+			if (!match(repo, /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/)) return { error: 'no repo' };
+			unlink('/tmp/kb-releases.json');
+			const r = sh(`uclient-fetch -T 20 -O /tmp/kb-releases.json 'https://api.github.com/repos/${repo}/releases?per_page=15' 2>&1`);
+			let l; try { l = json(readfile('/tmp/kb-releases.json') || ''); } catch (e) { return { error: trim(r.output) || 'no answer' }; }
+			return { releases: map(filter(l, x => !x.draft), x => ({ name: x.name, date: substr(x.published_at || '', 0, 10), notes: x.body || '' })) };
+		}
+	},
 	updateDownload: {
 		call: function() {
 			const repo = trim(sh('uci -q get kullabox.main.repo').output);
