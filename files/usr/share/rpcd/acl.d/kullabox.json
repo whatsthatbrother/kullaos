@@ -33,8 +33,11 @@
 					"cronGet",
 					"firmwareCheck",
 					"hosts",
+					"l2tpGet",
 					"nftGet",
-					"online"
+					"online",
+					"ovpnClients",
+					"zerotier"
 				]
 			},
 			"uci": [
@@ -80,8 +83,12 @@
 				],
 				"kullabox": [
 					"cronSet",
+					"l2tpServer",
 					"ledSet",
 					"nftSet",
+					"ovpnClient",
+					"ovpnRemove",
+					"ovpnServer",
 					"restore",
 					"setPassword",
 					"setTime",

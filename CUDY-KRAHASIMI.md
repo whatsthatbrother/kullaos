@@ -17,16 +17,16 @@ Burimi: udhëzuesi zyrtar docs.cudy.com (WR3000 dhe faqet e përbashkëta) dhe F
 | | Mode (802.11ax/ac/n), Smart Connect (me 802.11k/v) | ✅ |
 | | MLO | — (s'e ka WR3000) |
 | VPN – serverë | WireGuard me eksport të klientit | ✅ |
-| | OpenVPN, L2TP, PPTP, ZeroTier, IPSec | ❌ (duan paketa) |
+| | OpenVPN (pa CA, me gjurmë SHA-256), L2TP, PPTP, ZeroTier, IPSec site-to-site | ✅ (L2TP pa IPsec) |
 | VPN – klientë | WireGuard, OpenVPN (.ovpn), L2TP, PPTP | ✅ |
 | | VPN kill switch (zona e vet e VPN-it) | ✅ |
 | | Politika VPN sipas domeneve/nënrrjeteve, lejo/ndalo pajisjet | ❌ |
-| Captive Portal | | ❌ (do paketë) |
+| Captive Portal | Te rrjeti i mysafirëve (openNDS) | ✅ |
 | Kontrolli prindëror | Profili, pajisja, koha online | ✅ |
 | | Filtri i uebit për profil | 🟡 filtri vlen për gjithë rrjetin |
 | Rrjeti | LAN/WAN switch, LAN, DHCP, DNS i personalizuar, DDNS, rrugët statike, port forwards, DMZ, kontrolli i internetit, TTL, UPnP | ✅ |
 | | Rrjeti i mysafirëve | ✅ (filtri i qasjes ❌) |
-| | IPv6 | 🟡 Dinamik, Relay, Passthrough, Statik, Fikur (464XLAT, MAP-E, DS-Lite duan paketa ❌) |
+| | IPv6 | ✅ Dinamik, Relay, Passthrough, Statik, 464XLAT, DS-Lite, MAP-E, Fikur |
 | | IGMP | ✅ snooping, proxy, versioni |
 | | IPTV/VLAN | 🟡 VLAN i ofruesit; portat IPTV nga „VLAN dhe portat" |
 | | QoS | 🟡 sipas IP-së (Cudy sipas MAC-it) |
@@ -39,7 +39,7 @@ Burimi: udhëzuesi zyrtar docs.cudy.com (WR3000 dhe faqet e përbashkëta) dhe F
 | | Firmware: kontrolli online | ❌ (s'ka server përditësimesh të KullaBox-it) |
 | | Administrimi: menaxherët sipas MAC-it | ✅ |
 | | Butoni (VPN/LED) | ❌ |
-| | TR069 | ❌ (do paketë) |
+| | TR069 | ❌ (OpenWrt 25.12 s'ka paketë TR069) |
 | Diagnostika | Diagnoza, ping, traceroute, nslookup, regjistri | ✅ |
 | | Shkarkimi i raportit / regjistrit | ✅ |
 | Mesh | | — (s'thuhet për WR3000) |

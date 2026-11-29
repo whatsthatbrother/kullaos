@@ -124,10 +124,18 @@ const FEAT = {
     const [net, dh] = await Promise.all([K.get('network'), K.get('dhcp')]);
     const w6 = net.wan6 || {}, l = dh.lan || {};
     const mode = w6.disabled === '1' ? 'off' : w6.proto === 'static' ? 'static' : l.ra === 'relay' ? (w6.kb_pass === '1' ? 'pass' : 'relay') : 'dynamic';
-    return { html: `<h2>IPv6</h2><div class="card">${form([field('Lloji', sel('v6', [['dynamic', 'Dinamik (SLAAC/DHCPv6)'], ['relay', 'Relay'], ['pass', 'Passthrough'], ['static', 'Statik'], ['off', 'Fikur']], mode), 'Dinamik: ruteri merr një prefiks nga ofruesi dhe ua ndan pajisjeve. Relay/Passthrough: e kalon IPv6 të ofruesit te LAN-i. 464XLAT, MAP-E dhe DS-Lite duan paketa që s\'janë në imazh.'),
+    return { html: `<h2>IPv6</h2><div class="card">${form([field('Lloji', sel('v6', [['dynamic', 'Dinamik (SLAAC/DHCPv6)'], ['relay', 'Relay'], ['pass', 'Passthrough'], ['static', 'Statik'], ['464xlat', '464XLAT'], ['dslite', 'DS-Lite'], ['map', 'MAP-E'], ['off', 'Fikur']], (net.kb46 && net.kb46.proto === '464xlat') ? '464xlat' : (net.kb46 && net.kb46.proto) === 'dslite' ? 'dslite' : (net.kb46 && net.kb46.proto) === 'map' ? 'map' : mode), 'Dinamik: ruteri merr një prefiks nga ofruesi dhe ua ndan pajisjeve. Relay/Passthrough: e kalon IPv6 të ofruesit te LAN-i. 464XLAT, DS-Lite, MAP-E: IPv4 përmes IPv6 të ofruesit.'),
+      field('AFTR (DS-Lite) / BR (MAP-E)', inp('v6t', (net.kb46 && net.kb46.peeraddr) || '', 'nga ofruesi')), field('MAP-E: IPv4 / prefiksi IPv6', inp('v6m', net.kb46 && net.kb46.ipaddr ? `${net.kb46.ipaddr}/${net.kb46.ip4prefixlen} ${net.kb46.ip6prefix}/${net.kb46.ip6prefixlen}` : '', '203.0.113.0/24 2001:db8::/32')),
       field('Adresa (Statik)', inp('v6a', asList(w6.ip6addr)[0] || '', '2001:db8::2/64')), field('Gateway (Statik)', inp('v6g', w6.ip6gw || '', '2001:db8::1')), field('Prefiksi për LAN (Statik)', inp('v6p', w6.ip6prefix || '', '2001:db8:1::/56'))])}</div>`,
       bind: () => { $('#save').onclick = () => run(async () => {
         let m = $('#v6').value; const pass = m === 'pass'; if (pass) m = 'relay';
+        if (['464xlat', 'dslite', 'map'].includes(m)) {
+          const v = m === '464xlat' ? { proto: '464xlat', tunlink: 'wan6' } : m === 'dslite' ? { proto: 'dslite', tunlink: 'wan6', peeraddr: $('#v6t').value.trim() } : (() => { const [a, b] = $('#v6m').value.trim().split(/\s+/); const [i4, l4] = (a || '').split('/'), [i6, l6] = (b || '').split('/'); return { proto: 'map', type: 'map-e', tunlink: 'wan6', peeraddr: $('#v6t').value.trim(), ipaddr: i4, ip4prefixlen: l4, ip6prefix: i6, ip6prefixlen: l6 }; })();
+          if (m !== '464xlat' && !v.peeraddr) throw new Error('Shkruaj adresën AFTR/BR nga ofruesi');
+          if (net.kb46) await K.set('network', 'kb46', v); else await K.add('network', 'interface', v, 'kb46');
+          const f = await K.get('firewall'); const wz = byType(f, 'zone').find(z => z.name === 'wan'); if (wz && !asList(wz.network).includes('kb46')) await K.set('firewall', wz['.name'], { network: [...asList(wz.network), 'kb46'] });
+          m = 'dynamic';
+        } else if (net.kb46) await K.del('network', 'kb46');
         if (m === 'static') { const a = $('#v6a').value.trim(), g = $('#v6g').value.trim(); if (!/^[0-9a-f:]+\/\d+$/i.test(a) || !/^[0-9a-f:]+$/i.test(g)) throw new Error('Adresa dhe gateway IPv6 duhen'); await K.set('network', 'wan6', { disabled: '0', proto: 'static', ip6addr: [a], ip6gw: g, ip6prefix: $('#v6p').value.trim() ? [$('#v6p').value.trim()] : [] }); }
         else await K.set('network', 'wan6', { disabled: m === 'off' ? '1' : '0', proto: 'dhcpv6', kb_pass: pass ? '1' : '0' });
         await K.set('dhcp', 'lan', m === 'relay' ? { ra: 'relay', dhcpv6: 'relay', ndp: 'relay' } : m === 'off' ? { ra: 'disabled', dhcpv6: 'disabled' } : { ra: 'server', dhcpv6: 'server' });
@@ -245,7 +253,7 @@ const FEAT = {
     const net = await K.get('network'); const v = net.vpnc || {};
     return { html: `<h2>VPN të tjera</h2><div class="grid"><div class="card"><h4>Klienti L2TP / PPTP</h4>${form([field('Ndezur', cb('ve', net.vpnc && v.disabled !== '1')), field('Lloji', sel('vt', [['l2tp', 'L2TP'], ['pptp', 'PPTP']], v.proto || 'l2tp')), field('Serveri', inp('vs', v.server || '', 'vpn.shembull.com')), field('Përdoruesi', inp('vu', v.username || '')), field('Fjalëkalimi', inp('vp', '', '', 'password'))], 'Ruaj dhe zbato', 'vsave')}</div>
       <div class="card"><h4>Klienti OpenVPN</h4><p class="note">Ngarko skedarin .ovpn nga ofruesi yt i VPN-it.</p><input id="of" type="file" accept=".ovpn,.conf"><div class="row" style="margin-top:10px"><button class="btn" id="osave">Ngarko dhe ndiz</button><button class="btn ghost" id="ooff">Fik</button></div></div>
-      <div class="card"><h4>S'janë ende</h4><p class="note">Serveri OpenVPN, serverët L2TP/PPTP, ZeroTier dhe IPSec. ${NOPKG}</p></div></div>`,
+      </div>`,
       bind: () => {
         $('#vsave').onclick = () => run(async () => {
           const on = $('#ve').checked, val = { proto: $('#vt').value, server: $('#vs').value.trim(), username: $('#vu').value.trim(), disabled: on ? '0' : '1', defaultroute: '0', peerdns: '0' };
@@ -272,10 +280,88 @@ const FEAT = {
         await K.apply();
       }, 'Firewall u ruajt'); } };
   },
+  // ---------------- VPN servers: OpenVPN, L2TP, PPTP ----------------
+  async vpnsrv() {
+    const [oc, l2, pp, fw] = await Promise.all([K.plugin('ovpnClients').catch(() => ({})), K.plugin('l2tpGet').catch(() => ({})), K.get('pptpd').catch(() => ({})), K.get('firewall')]);
+    const ov = await K.get('openvpn').catch(() => ({})); const os = ov.kbserver || {}; const pps = pp.pptpd || {}; const ppl = byType(pp, 'login');
+    let ep = ''; try { const d = await K.call('network.interface', 'dump'); ep = (((d.interface || []).find(i => i.interface === 'wan') || {})['ipv4-address'] || [{}])[0].address || ''; } catch (e) { /* no wan */ }
+    return { html: `<h2>Serverët VPN</h2><div class="grid">
+      <div class="card"><h4>Serveri OpenVPN</h4>${form([field('Ndezur', cb('oon', os.enabled === '1')), field('Protokolli', sel('opr', [['udp', 'UDP'], ['tcp', 'TCP']], 'udp')), field('Porta', inp('opt', '1194', '', 'number')), field('Nënrrjeti i VPN-it', inp('osn', '10.8.0.0'))], 'Ruaj dhe zbato', 'osave')}
+        <h4 style="margin-top:16px">Klientët</h4><div class="scroll"><table><tr><th>Emri</th><th></th></tr>${(oc.clients || []).length ? oc.clients.map(c => `<tr><td>${esc(c)}</td><td><button class="btn ghost" data-orm="${esc(c)}">Hiq</button></td></tr>`).join('') : '<tr><td colspan="2" class="note">Asnjë klient ende.</td></tr>'}</table></div>
+        <div class="row" style="margin-top:10px"><input id="ocn" placeholder="Emri p.sh. Laptopi" style="max-width:170px"><input id="oce" value="${esc(ep)}" placeholder="IP publike ose DDNS" style="max-width:200px"><button class="btn ghost" id="oadd">Shto klient (.ovpn)</button></div>
+        <p class="note">Pa CA: çdo klient ka certifikatën e vet dhe njihet nga gjurma SHA-256 (OpenVPN 2.6). Skedari .ovpn shkarkohet një herë; çelësi s'ruhet në pajisje.</p></div>
+      <div class="card"><h4>Serveri L2TP</h4>${form([field('Ndezur', cb('lon', l2.on)), field('Adresa e serverit', inp('llo', l2.local || '10.9.0.1')), field('Adresat për klientët', inp('lra', l2.range || '10.9.0.10-10.9.0.50')), field('Përdoruesit', `<textarea id="lus" rows="3" style="max-width:360px" placeholder="emri fjalëkalimi (një për rresht)">${esc((l2.users || []).map(u => u + ' ********').join('\n'))}</textarea>`, 'Pa IPsec: iPhone dhe Windows i ri kërkojnë L2TP/IPsec; për ta përdor WireGuard ose OpenVPN.')], 'Ruaj dhe zbato', 'lsave')}</div>
+      <div class="card"><h4>Serveri PPTP</h4>${form([field('Ndezur', cb('pon', pps.enabled === '1')), field('Adresa e serverit', inp('plo', pps.localip || '10.7.0.1')), field('Adresat për klientët', inp('pra', pps.remoteip || '10.7.0.10-50')), field('Përdoruesi', inp('pus', (ppl[0] || {}).username || '')), field('Fjalëkalimi', inp('pps', '', '', 'password'))], 'Ruaj dhe zbato', 'psave')}
+        <p class="note">PPTP është i pasigurt; përdore vetëm për pajisje të vjetra.</p></div></div><pre id="ovout" hidden></pre>`,
+      bind: () => {
+        const zone = async () => { const f = await K.get('firewall'); const lz = byType(f, 'zone').find(z => z.name === 'lan'); if (lz) { const d = asList(lz.device); for (const x of ['tun-kb', 'ppp+']) if (!d.includes(x)) d.push(x); await K.set('firewall', lz['.name'], { device: d }); } };
+        const rule = async (name, proto, port, on) => { const f = await K.get('firewall'); const r = byType(f, 'rule').find(x => x.name === name); const v = { name, src: 'wan', proto, dest_port: String(port), target: 'ACCEPT', enabled: on ? '1' : '0' }; if (r) await K.set('firewall', r['.name'], v); else await K.add('firewall', 'rule', v); };
+        $('#osave').onclick = () => run(async () => { const on = $('#oon').checked, port = +$('#opt').value; const r = await K.plugin('ovpnServer', { on, port, proto: $('#opr').value, subnet: $('#osn').value.trim() }); if (!r.result) throw new Error(r.error || 'OpenVPN s\'u ndez'); await rule('KB-OpenVPN', [$('#opr').value], port, on); await zone(); await K.apply(); }, 'Serveri OpenVPN u ruajt');
+        document.querySelectorAll('[data-orm]').forEach(b => b.onclick = () => run(async () => { await K.plugin('ovpnRemove', { name: b.dataset.orm }); }, 'Klienti u hoq'));
+        $('#oadd').onclick = async () => { try { const n = $('#ocn').value.trim(), e = $('#oce').value.trim(); if (!n || !e) throw new Error('Shkruaj emrin dhe adresën'); const r = await K.plugin('ovpnClient', { name: n, endpoint: e }); if (!r.result) throw new Error(r.error || 'Klienti s\'u krijua');
+          const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([r.ovpn], { type: 'application/x-openvpn-profile' })); a.download = `${n}.ovpn`; a.click(); toast('Skedari .ovpn u shkarkua'); } catch (e) { toast(e.message); } };
+        $('#lsave').onclick = () => run(async () => {
+          const on = $('#lon').checked, [st, en] = $('#lra').value.trim().split('-').map(x => x.trim());
+          const users = $('#lus').value.split('\n').map(l => l.trim().split(/\s+/)).filter(x => x[0] && x[1] && x[1] !== '********').map(([user, pass]) => ({ user, pass }));
+          if ($('#lus').value.includes('********') && !users.length) throw new Error('Shkruaj përsëri fjalëkalimet e përdoruesve');
+          const r = await K.plugin('l2tpServer', { on, local: $('#llo').value.trim(), start: st, end: en, users }); if (!r.result) throw new Error(r.error || 'L2TP s\'u ruajt');
+          await rule('KB-L2TP', ['udp'], 1701, on); await zone(); await K.apply();
+        }, 'Serveri L2TP u ruajt');
+        $('#psave').onclick = () => run(async () => {
+          const on = $('#pon').checked; if (!pp.pptpd) await K.add('pptpd', 'service', {}, 'pptpd');
+          await K.set('pptpd', 'pptpd', { enabled: on ? '1' : '0', localip: $('#plo').value.trim(), remoteip: $('#pra').value.trim() });
+          const u = $('#pus').value.trim(), pw = $('#pps').value;
+          if (u) { if (pw && (pw.length < 8 || pw.length > 64)) throw new Error('Fjalëkalimi 8–64 shenja'); for (const l of ppl) await K.del('pptpd', l['.name']); if (pw) await K.add('pptpd', 'login', { username: u, password: pw }); }
+          await rule('KB-PPTP', ['tcp'], 1723, on); await zone(); await K.apply();
+        }, 'Serveri PPTP u ruajt');
+      } };
+  },
+  // ---------------- ZeroTier ----------------
+  async zerotier() {
+    const zt = await K.get('zerotier').catch(() => ({})); const g = zt.global || {}; const nets = byType(zt, 'network'); const info = await K.plugin('zerotier').catch(() => ({}));
+    return { html: `<h2>ZeroTier</h2><div class="card">${form([field('Ndezur', cb('zon', g.enabled === '1')), field('Network ID', inp('zid', (nets[0] || {}).id || '', '16 shifra nga my.zerotier.com'))])}
+      <h4 style="margin-top:16px">Gjendja</h4><pre>${esc([info.info, info.networks].filter(Boolean).join('\n') || 'S\'po punon.')}</pre><p class="note">Pas lidhjes, aprovoje pajisjen te my.zerotier.com.</p></div>`,
+      bind: () => { $('#save').onclick = () => run(async () => {
+        const id = $('#zid').value.trim().toLowerCase(); if (id && !/^[0-9a-f]{16}$/.test(id)) throw new Error('Network ID ka 16 shifra hex');
+        if (zt.global) await K.set('zerotier', 'global', { enabled: $('#zon').checked ? '1' : '0' }); else await K.add('zerotier', 'zerotier', { enabled: $('#zon').checked ? '1' : '0' }, 'global');
+        for (const n of nets) await K.del('zerotier', n['.name']); if (id) await K.add('zerotier', 'network', { id, allow_managed: '1' }, 'kb');
+        await K.apply();
+      }, 'ZeroTier u ruajt'); } };
+  },
+  // ---------------- IPSec site-to-site (strongSwan) ----------------
+  async ipsec() {
+    const c = await K.get('ipsec').catch(() => ({})); const r = c.kbsite || {}, t = c.kbnet || {};
+    return { html: `<h2>IPSec (site-to-site)</h2><div class="card">${form([field('Ndezur', cb('ion', r.enabled === '1')), field('Gateway i largët', inp('igw', r.gateway || '', 'vpn.shembull.com')), field('Nënrrjeti lokal', inp('iln', t.local_subnet || '', '192.168.10.0/24')),
+      field('Nënrrjeti i largët', inp('irn', t.remote_subnet || '', '192.168.20.0/24')), field('Çelësi i përbashkët (PSK)', inp('ipk', '', 'bosh = mbaje të vjetrin', 'password')), field('Dead Peer Detection', sel('idp', [['restart', 'Rinis'], ['hold', 'Mbaj'], ['clear', 'Pastro']], r.dpdaction || 'restart'))])}
+      <p class="note">IKEv2, AES-256, SHA-256, grupi DH 14. Ana tjetër duhet të ketë të njëjtat.</p></div>`,
+      bind: () => { $('#save').onclick = () => run(async () => {
+        const on = $('#ion').checked, gw = $('#igw').value.trim(), ln = $('#iln').value.trim(), rn = $('#irn').value.trim(), pk = $('#ipk').value;
+        if (on && (!gw || !/\/\d+$/.test(ln) || !/\/\d+$/.test(rn))) throw new Error('Plotëso gateway-n dhe nënrrjetet (a.b.c.0/24)');
+        if (on && !r.pre_shared_key && pk.length < 8) throw new Error('PSK duhet të paktën 8 shenja');
+        const up = async (name, type, v) => { if (c[name]) await K.set('ipsec', name, v); else await K.add('ipsec', type, v, name); };
+        if (!c.globals) await K.add('ipsec', 'ipsec', { debug: '0' }, 'globals');
+        await up('kbprop', 'crypto_proposal', { encryption_algorithm: 'aes256', hash_algorithm: 'sha256', dh_group: 'modp2048' });
+        await up('kbnet', 'tunnel', { local_subnet: [ln], remote_subnet: [rn], crypto_proposal: ['kbprop'], mode: 'start' });
+        const rv = { enabled: on ? '1' : '0', gateway: gw, authentication_method: 'psk', tunnel: ['kbnet'], crypto_proposal: ['kbprop'], keyexchange: 'ikev2', dpdaction: $('#idp').value, dpddelay: '30s' }; if (pk) rv.pre_shared_key = pk;
+        await up('kbsite', 'remote', rv);
+        const f = await K.get('firewall'); for (const [nm, pr, pt] of [['KB-IPSec-IKE', ['udp'], '500 4500'], ['KB-IPSec-ESP', ['esp'], '']]) { const x = byType(f, 'rule').find(y => y.name === nm); const v = { name: nm, src: 'wan', proto: pr, target: 'ACCEPT', enabled: on ? '1' : '0', ...(pt ? { dest_port: pt } : {}) }; if (x) await K.set('firewall', x['.name'], v); else await K.add('firewall', 'rule', v); }
+        await K.apply();
+      }, 'IPSec u ruajt'); } };
+  },
+  // ---------------- Captive Portal (openNDS on the guest network) ----------------
+  async portal() {
+    const o = await K.get('opennds').catch(() => ({})); const s0 = byType(o, 'opennds')[0];
+    return { html: `<h2>Captive Portal</h2><div class="card">${form([field('Ndezur', cb('con', s0 && s0.enabled === '1')), field('Titulli i faqes', inp('ctt', (s0 && s0.gatewayname) || 'Mirë se vini')), field('Koha e seancës (minuta)', inp('cto', (s0 && s0.sessiontimeout) || '1440', '', 'number'))])}
+      <p class="note">Vlen për rrjetin e mysafirëve: mysafirët shohin së pari faqen dhe shtypin „Vazhdo". Ndize së pari rrjetin e mysafirëve.</p></div>`,
+      bind: () => { $('#save').onclick = () => run(async () => {
+        const v = { enabled: $('#con').checked ? '1' : '0', gatewayinterface: 'br-guest', gatewayname: $('#ctt').value.trim() || 'KullaBox', login_option_enabled: '1', sessiontimeout: String(Math.max(1, +$('#cto').value || 1440)) };
+        if (s0) await K.set('opennds', s0['.name'], v); else await K.add('opennds', 'opennds', v, 'setup');
+        await K.apply();
+      }, 'Captive Portal u ruajt'); } };
+  },
   // ---------------- not (yet) possible ----------------
   trig: async () => card('Port trigger', `<span class="pill offp">S'është ende</span><p class="note">Port trigger kërkon një modul të veçantë të kernelit që s'është në OpenWrt 25.12. Përdor Port forwards ose UPnP.</p>`),
-  tr069: async () => card('TR069', `<span class="pill offp">S'është ende</span><p class="note">${NOPKG} Përdoret vetëm nga ofruesit për menaxhim në distancë.</p>`),
-  portal: async () => card('Captive Portal', `<span class="pill offp">S'është ende</span><p class="note">${NOPKG}</p>`),
+  tr069: async () => card('TR069', `<span class="pill offp">S'mund të shtohet</span><p class="note">OpenWrt 25.12 s'ka asnjë paketë TR069 (easycwmp/icwmp mungojnë). Përdoret vetëm nga ofruesit për menaxhim në distancë.</p>`),
   lang: async () => card('Gjuha', `<p>Shqip</p><p class="note">KullaBox është tash vetëm në shqip.</p>`),
 };
 // a report for support: the diagnosis, the system and the log, as one text file
@@ -305,10 +391,10 @@ async function domainsApply() {
   put(ADV['Sistemi'], [['time', 'Ora e sistemit', 'time', ALL], ['firmware', 'Firmware', 'fwup', ALL], ['backup', 'Backup / Rikthim', 'backup', ALL], ['admin', 'Administrimi', 'admin', ALL], ['acct', 'Llogaria e admin-it', 'acct', ALL],
     ['lang', 'Gjuha', 'lang', ALL], ['hostname', 'Emri i pajisjes', 'admin', ALL], ['treboot', 'Rinisja me orar', 'sched', ALL], ['reboot', 'Rinisja', 'reboot', ALL], ['reset', 'Rikthim në fabrikë', 'reset', ALL], ['led', 'LED', 'led', ALL], ['tr069', 'TR069', 'tr', ['router']]]);
   GEN.splice(0, GEN.length, ['wanmode', 'Mënyra e WAN', 'wan', ['router']], ['wisp', 'WISP', 'scan', ['wisp']], ['uplink', 'Rrjeti burim', 'scan', ['ext', 'client']], ['wireless', 'Wi-Fi', 'wifi', ALL], ['ssids', 'SSID shtesë me VLAN', 'ssid', ALL, 1],
-    ['devices', 'Pajisjet', 'dev', ALL], ['vpn', 'VPN (WireGuard)', 'vpn', RT], ['vpn2', 'VPN të tjera', 'vpn', RT], ['parental', 'Kontrolli prindëror', 'guest', ['router']], ['portal', 'Captive Portal', 'portal', RT], ['firmware', 'Firmware', 'fwup', ALL]);
+    ['devices', 'Pajisjet', 'dev', ALL], ['vpn', 'VPN (WireGuard)', 'vpn', RT], ['vpn2', 'Klientët VPN', 'vpn', RT], ['vpnsrv', 'Serverët VPN', 'vpn', RT], ['zerotier', 'ZeroTier', 'net', RT], ['ipsec', 'IPSec', 'acct', RT], ['parental', 'Kontrolli prindëror', 'guest', ['router']], ['portal', 'Captive Portal', 'portal', RT], ['firmware', 'Firmware', 'fwup', ALL]);
   DIAG.splice(0, DIAG.length, ['diagnosis', 'Diagnoza', 'diag'], ['ping', 'Ping', 'check'], ['traceroute', 'Traceroute', 'route'], ['nslookup', 'Nslookup', 'dns'], ['syslog', 'Regjistri i sistemit', 'log']);
   [...GEN, ...Object.values(ADV).flat(), ...DIAG].forEach(x => { TITLE[x[0]] = x[1]; });
-  ['trig', 'tr069', 'portal'].forEach(k => { const t = [...GEN, ...Object.values(ADV).flat()].find(x => x[0] === k); if (t) t[5] = 'no'; });
+  ['trig', 'tr069'].forEach(k => { const t = [...GEN, ...Object.values(ADV).flat()].find(x => x[0] === k); if (t) t[5] = 'no'; });
   const base = pageFor;
   // eslint-disable-next-line no-global-assign
   pageFor = async (p, s) => (s && FEAT[s] && !(s === 'admin' && false)) ? FEAT[s]() : base(p, s);

@@ -48,6 +48,7 @@ CONF = {
     "openvpn": {},
 }
 SESS = {}
+OVPN = []
 CRON = {}
 NFT = {}
 STAGED = {}   # config -> [ops]; applied on uci.apply
@@ -179,6 +180,18 @@ def call(sid, obj, method, p):
             NFT[p["name"]] = p.get("rules", ""); return [0, {"result": True}]
         if method == "nftGet":
             return [0, {"rules": NFT.get(p.get("name"), "")}]
+        if method == "ovpnClients":
+            return [0, {"clients": OVPN, "fingerprint": "AA:BB"}]
+        if method == "ovpnClient":
+            OVPN.append(p["name"]); return [0, {"result": True, "ovpn": "client remote %s 1194" % p["endpoint"]}]
+        if method == "ovpnRemove":
+            OVPN.remove(p["name"]) if p["name"] in OVPN else None; return [0, {"result": True}]
+        if method == "l2tpGet":
+            return [0, {"on": False, "local": "10.9.0.1", "range": "10.9.0.10-10.9.0.50", "users": []}]
+        if method == "zerotier":
+            return [0, {"info": "200 info 1a2b3c4d5e 1.14.2 ONLINE", "networks": ""}]
+        if method in ("ovpnServer", "l2tpServer"):
+            return [0, {"result": True}]
         if method in ("ledSet", "setTime", "wps"):
             return [0, {"result": True}]
         if method == "online":

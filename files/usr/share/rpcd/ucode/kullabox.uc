@@ -10,6 +10,19 @@ function sh(cmd) {
 	return { code: p.close(), output: out };
 }
 const q = s => "'" + replace(s, "'", "'\''") + "'";
+// SHA-256 of a PEM certificate's DER, as OpenVPN shows fingerprints (AA:BB:...)
+function fp(pem) {
+	const h = trim(sh(`sed -n '/BEGIN/,/END/p' ${pem} | grep -v -- '-----' | base64 -d | sha256sum | cut -d' ' -f1`).output);
+	return join(':', map(match(uc(h), /../g), x => x[0]));
+}
+// the server's configuration with every client's fingerprint
+function ovpnWrite() {
+	const set = split(trim(readfile('/etc/openvpn/kb/settings') || '1194 udp 10.8.0.0'), ' ');
+	let fps = [];
+	for (let f in split(trim(sh('ls /etc/openvpn/kb 2>/dev/null').output), '\n')) if (match(f, /^client-.+\.crt$/)) push(fps, fp('/etc/openvpn/kb/' + f));
+	const base = replace(set[2], /\.0$/, '');
+	writefile('/etc/openvpn/kb/server.conf', `dev tun-kb\nproto ${set[1]}\nport ${set[0]}\nserver ${set[2]} 255.255.255.0\ntopology subnet\ndh none\ncert /etc/openvpn/kb/server.crt\nkey /etc/openvpn/kb/server.key\n<peer-fingerprint>\n${join('\n', length(fps) ? fps : ['00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00'])}\n</peer-fingerprint>\npush "redirect-gateway def1"\npush "dhcp-option DNS ${base}.1"\nkeepalive 10 60\npersist-key\npersist-tun\ndata-ciphers AES-256-GCM:AES-128-GCM:CHACHA20-POLY1305\n`);
+}
 
 const methods = {
 	// the root password (8-64 characters), as passwd sets it
@@ -145,6 +158,76 @@ const methods = {
 	// online detection: the last results of /usr/libexec/kullabox-online
 	online: {
 		call: function() { return { log: readfile('/tmp/kullabox-online.log') || '' }; }
+	},
+	// OpenVPN server without a CA: self-signed certificates checked by their SHA-256 fingerprints (OpenVPN 2.6)
+	ovpnServer: {
+		args: { on: true, port: 1194, proto: 'udp', subnet: '10.8.0.0' },
+		call: function(req) {
+			const a = req.args, port = +a.port, proto = a.proto == 'tcp' ? 'tcp' : 'udp';
+			if (!(port >= 1 && port <= 65535) || !match(a.subnet, /^10\.\d+\.\d+\.0$/)) return { result: false, error: 'bad port or subnet' };
+			sh('mkdir -p /etc/openvpn/kb && chmod 700 /etc/openvpn/kb');
+			if (!stat('/etc/openvpn/kb/server.crt'))
+				sh('px5g selfsigned -newkey ec -pkeyopt ec_paramgen_curve:P-256 -keyout /etc/openvpn/kb/server.key -out /etc/openvpn/kb/server.crt -subj /CN=KullaBox-VPN -days 3650 >/dev/null 2>&1');
+			writefile('/etc/openvpn/kb/settings', `${port} ${proto} ${a.subnet}\n`);
+			ovpnWrite();
+			sh(`uci -q set openvpn.kbserver=openvpn; uci set openvpn.kbserver.config=/etc/openvpn/kb/server.conf; uci set openvpn.kbserver.enabled=${a.on ? 1 : 0}; uci commit openvpn; /etc/init.d/openvpn restart >/dev/null 2>&1`);
+			return { result: true, fingerprint: fp('/etc/openvpn/kb/server.crt') };
+		}
+	},
+	// a client: its own certificate; the answer is its .ovpn file (the key is not kept here)
+	ovpnClient: {
+		args: { name: '', endpoint: '' },
+		call: function(req) {
+			const n = req.args.name, ep = req.args.endpoint;
+			if (!match(n, /^[A-Za-z0-9_-]{1,32}$/) || !match(ep, /^[A-Za-z0-9.:-]+$/)) return { result: false, error: 'bad name or address' };
+			if (!stat('/etc/openvpn/kb/server.crt')) return { result: false, error: 'server not set up' };
+			const k = `/tmp/kb-${n}.key`, c = `/etc/openvpn/kb/client-${n}.crt`;
+			sh(`px5g selfsigned -newkey ec -pkeyopt ec_paramgen_curve:P-256 -keyout ${k} -out ${c} -subj /CN=${n} -days 3650 >/dev/null 2>&1`);
+			const set = split(trim(readfile('/etc/openvpn/kb/settings') || '1194 udp 10.8.0.0'), ' ');
+			const conf = `client\ndev tun\nproto ${set[1]}\nremote ${ep} ${set[0]}\nnobind\npersist-key\npersist-tun\nremote-cert-tls server\ndata-ciphers AES-256-GCM:AES-128-GCM:CHACHA20-POLY1305\npeer-fingerprint ${fp('/etc/openvpn/kb/server.crt')}\n<cert>\n${trim(readfile(c))}\n</cert>\n<key>\n${trim(readfile(k))}\n</key>\n`;
+			unlink(k); ovpnWrite(); sh('/etc/init.d/openvpn restart >/dev/null 2>&1');
+			return { result: true, ovpn: conf };
+		}
+	},
+	ovpnClients: {
+		call: function() {
+			const out = [];
+			for (let f in split(trim(sh('ls /etc/openvpn/kb 2>/dev/null').output), '\n')) { const m = match(f, /^client-(.+)\.crt$/); if (m) push(out, m[1]); }
+			return { clients: out, fingerprint: stat('/etc/openvpn/kb/server.crt') ? fp('/etc/openvpn/kb/server.crt') : '' };
+		}
+	},
+	ovpnRemove: {
+		args: { name: '' },
+		call: function(req) { if (!match(req.args.name, /^[A-Za-z0-9_-]{1,32}$/)) return { result: false }; unlink(`/etc/openvpn/kb/client-${req.args.name}.crt`); ovpnWrite(); sh('/etc/init.d/openvpn restart >/dev/null 2>&1'); return { result: true }; }
+	},
+	// L2TP server (xl2tpd, without IPsec) with its own users
+	l2tpServer: {
+		args: { on: false, local: '10.9.0.1', start: '10.9.0.10', end: '10.9.0.50', users: [] },
+		call: function(req) {
+			const a = req.args;
+			for (let x in [a.local, a.start, a.end]) if (!match(x, /^(\d{1,3}\.){3}\d{1,3}$/)) return { result: false, error: 'bad address' };
+			writefile('/etc/xl2tpd/xl2tpd.conf', `[global]\nport = 1701\n\n[lns default]\nip range = ${a.start}-${a.end}\nlocal ip = ${a.local}\nrequire chap = yes\nrefuse pap = yes\nrequire authentication = yes\nname = KullaBox\npppoptfile = /etc/ppp/options.xl2tpd\nlength bit = yes\n`);
+			writefile('/etc/ppp/options.xl2tpd', 'ms-dns ' + a.local + '\nnoccp\nauth\nmtu 1400\nmru 1400\nproxyarp\nlcp-echo-interval 30\nlcp-echo-failure 4\n');
+			const keep = filter(split(readfile('/etc/ppp/chap-secrets') || '', '\n'), l => l != '' && !match(l, /#kb-l2tp$/));
+			for (let u in (a.users || [])) {
+				if (!match(u.user, /^[A-Za-z0-9_.-]{1,32}$/) || !match(u.pass, /^[^\s"#]{8,64}$/)) return { result: false, error: 'bad user or password' };
+				push(keep, `${u.user} * "${u.pass}" * #kb-l2tp`);
+			}
+			writefile('/etc/ppp/chap-secrets', join('\n', keep) + '\n');
+			sh(`/etc/init.d/xl2tpd ${a.on ? 'enable' : 'disable'}; /etc/init.d/xl2tpd ${a.on ? 'restart' : 'stop'} >/dev/null 2>&1`);
+			return { result: true };
+		}
+	},
+	l2tpGet: {
+		call: function() {
+			const c = readfile('/etc/xl2tpd/xl2tpd.conf') || ''; const users = [];
+			for (let l in split(readfile('/etc/ppp/chap-secrets') || '', '\n')) { const m = match(l, /^(\S+) \* .* #kb-l2tp$/); if (m) push(users, m[1]); }
+			return { on: sh('/etc/init.d/xl2tpd enabled').code == 0 && match(c, /\[lns default\]/) != null, local: (match(c, /local ip = (\S+)/) || [])[1] || '10.9.0.1', range: (match(c, /ip range = (\S+)/) || [])[1] || '10.9.0.10-10.9.0.50', users: users };
+		}
+	},
+	// ZeroTier: this device's address and the networks it is in
+	zerotier: {
+		call: function() { return { info: trim(sh('zerotier-cli info 2>&1').output), networks: trim(sh('zerotier-cli listnetworks 2>&1').output) }; }
 	},
 	// the system as KullaBox shows it (no OpenWrt name)
 	about: {
