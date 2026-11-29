@@ -1,7 +1,6 @@
 # KullaBox UI për OpenWrt 25.12 (Cudy WR3000 v1)
 
 Ndërfaqe web në stilin e firmware-it të fabrikës së Cudy-t, mbi OpenWrt 25.12.6 zyrtar (kernel 6.12.112).
-Prototipi i miratuar: https://claude.ai/artifact/FJCt2A4V3wgRMHxz4WDRgx
 
 ## Arkitektura
 - **Sistemi:** OpenWrt 25.12.6 zyrtar, i ndërtuar me image builder-in (`build/image.sh`). Asnjë kernel apo drejtues i ndryshuar.
@@ -17,3 +16,6 @@ Ruter Wi-Fi, Pikë hyrjeje, Zgjerues (relayd), WISP (sta në WAN), Klient (sta +
 
 ## Ndërtimi
 `bash build/image.sh` → `~/owrt/cudyui-img/openwrt-...-sysupgrade.bin`
+
+## Përditësimet online
+Routeri kontrollon `https://github.com/whatsthatbrother/kullaos/releases/latest/download/latest.json` (Firmware → Check online), shkarkon imazhin dhe e kontrollon me sha256. Release i ri: `sh tools/release.sh <ver> <sysupgrade.bin> "shënime"`, pastaj ngarko `dist/*` te një GitHub Release `v<ver>`.
