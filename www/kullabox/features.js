@@ -400,8 +400,8 @@ const FEAT = {
       }, 'Captive Portal u ruajt'); } };
   },
   // ---------------- not (yet) possible ----------------
-  trig: async () => card('Port trigger', `<span class="pill offp">S'është ende</span><p class="note">Port trigger kërkon një modul të veçantë të kernelit që s'është në OpenWrt 25.12. Përdor Port forwards ose UPnP.</p>`),
-  tr069: async () => card('TR069', `<span class="pill offp">S'mund të shtohet</span><p class="note">OpenWrt 25.12 s'ka asnjë paketë TR069 (easycwmp/icwmp mungojnë). Përdoret vetëm nga ofruesit për menaxhim në distancë.</p>`),
+  trig: async () => card('Port trigger', `<span class="pill offp">S'është ende</span><p class="note">Port trigger kërkon një modul të veçantë të kernelit që s'është në këtë sistem. Përdor Port forwards ose UPnP.</p>`),
+  tr069: async () => card('TR069', `<span class="pill offp">S'mund të shtohet</span><p class="note">Ky sistem s'ka asnjë paketë TR069 (easycwmp/icwmp mungojnë). Përdoret vetëm nga ofruesit për menaxhim në distancë.</p>`),
   async lang() {
     return { html: `<h2>Gjuha</h2><div class="card">${form([field('Gjuha e ndërfaqes', sel('lg', [['en', 'English'], ['sq', 'Shqip']], getLang()))], 'Ruaj')}</div>`,
       bind: () => { $('#save').onclick = () => { setLang($('#lg').value); location.reload(); }; } };
@@ -411,7 +411,7 @@ const FEAT = {
 async function downloadReport() {
   try {
     const [b, i, log] = await Promise.all([K.call('system', 'board'), K.call('system', 'info'), exec('/sbin/logread', ['-l', '500'])]);
-    const txt = `KullaBox - raporti\n${new Date().toString()}\n\nDiagnoza: ${JSON.stringify(window._diag || {})}\nPajisja: ${JSON.stringify(b)}\nSistemi: ${JSON.stringify(i)}\n\nRegjistri:\n${log}`;
+    const txt = `KullaBox - raporti\n${new Date().toString()}\n\nDiagnoza: ${JSON.stringify(window._diag || {})}\nPajisja: ${b.model || ''} · ${(await K.plugin('about').catch(() => ({}))).version || 'KullaBox'}\nNdezur prej: ${i.uptime} s\n\nRegjistri:\n${log}`;
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'text/plain' })); a.download = `kullabox-raporti-${new Date().toISOString().slice(0, 10)}.txt`; a.click();
   } catch (e) { toast(e.message); }
 }
@@ -427,18 +427,24 @@ async function domainsApply() {
 // menus in Cudy's order, with the new pages
 (function () {
   const put = (arr, items) => { arr.length = 0; items.forEach(i => arr.push(i)); };
-  put(ADV['Rrjeti'], [['vlan', 'VLAN dhe portat', 'net', ALL, 1], ['lanwan', 'LAN/WAN switch', 'sw', ['router', 'wisp']], ['lan', 'LAN', 'lan', ALL], ['guest', 'Rrjeti i mysafirëve', 'guest', RT], ['dhcp', 'Serveri DHCP', 'dhcp', ALL],
+  put(ADV['Rrjeti'], [['vlan', 'VLAN dhe portat', 'net', ALL], ['lanwan', 'LAN/WAN switch', 'sw', ['router', 'wisp']], ['lan', 'LAN', 'lan', ALL], ['dhcp', 'Serveri DHCP', 'dhcp', ALL],
     ['ipv6', 'IPv6', 'v6', RT], ['igmp', 'IGMP', 'igmp', ALL], ['iptv', 'IPTV/VLAN', 'tv', ['router']], ['qos', 'QoS', 'qos', RT], ['dns', 'DNS i personalizuar', 'dns', RT], ['ddns', 'DDNS', 'ddns', RT],
     ['route', 'Rrugët statike', 'route', RT], ['fwd', 'Port forwards', 'fwd', RT], ['trig', 'Port trigger', 'trig', RT], ['dmz', 'DMZ', 'dmz', RT], ['online', 'Kontrolli i internetit', 'check', RT], ['ttl', 'TTL', 'ttl', RT], ['wol', 'Wake on LAN', 'wol', ALL], ['upnp', 'UPnP', 'upnp', RT]]);
-  put(ADV['Siguria'], [['fw', 'Firewall', 'fw', RT], ['macf', 'Filtri MAC', 'mac', RT], ['ipf', 'Filtri IP', 'ipf', RT], ['domf', 'Filtri i domeneve', 'dom', RT], ['bind', 'IP/MAC Binding', 'bind', RT], ['wps', 'WPS', 'wifi', ALL], ['wsch', 'Orari i Wi-Fi', 'sched', ALL], ['alg', 'ALG', 'alg', RT]]);
+  put(ADV['Siguria'], [['fw', 'Firewall', 'fw', RT], ['macf', 'Filtri MAC', 'mac', RT], ['ipf', 'Filtri IP', 'ipf', RT], ['domf', 'Filtri i domeneve', 'dom', RT], ['bind', 'IP/MAC Binding', 'bind', RT], ['alg', 'ALG', 'alg', RT]]);
   put(ADV['Sistemi'], [['time', 'Ora e sistemit', 'time', ALL], ['firmware', 'Firmware', 'fwup', ALL], ['backup', 'Backup / Rikthim', 'backup', ALL], ['admin', 'Administrimi', 'admin', ALL], ['acct', 'Llogaria e admin-it', 'acct', ALL],
     ['lang', 'Gjuha', 'lang', ALL], ['hostname', 'Emri i pajisjes', 'admin', ALL], ['treboot', 'Rinisja me orar', 'sched', ALL], ['reboot', 'Rinisja', 'reboot', ALL], ['reset', 'Rikthim në fabrikë', 'reset', ALL], ['led', 'LED', 'led', ALL], ['tr069', 'TR069', 'tr', ['router']]]);
-  GEN.splice(0, GEN.length, ['wanmode', 'Mënyra e WAN', 'wan', ['router']], ['wisp', 'WISP', 'scan', ['wisp']], ['uplink', 'Rrjeti burim', 'scan', ['ext', 'client']], ['wireless', 'Wi-Fi', 'wifi', ALL], ['ssids', 'SSID shtesë me VLAN', 'ssid', ALL, 1],
-    ['clients', 'Klientët Wi-Fi', 'wifi', ALL], ['devices', 'Pajisjet', 'dev', ALL], ['vpn', 'VPN (WireGuard)', 'vpn', RT], ['vpn2', 'Klientët VPN', 'vpn', RT], ['vpnsrv', 'Serverët VPN', 'vpn', RT], ['zerotier', 'ZeroTier', 'net', RT], ['ipsec', 'IPSec', 'acct', RT], ['parental', 'Kontrolli prindëror', 'guest', ['router']], ['portal', 'Captive Portal', 'portal', RT], ['firmware', 'Firmware', 'fwup', ALL]);
+  // Wi-Fi and VPN are one menu each, with their pages inside
+  window.GROUPS = {
+    wifigrp: ['Wi-Fi', [['wireless', 'Cilësimet e Wi-Fi', 'wifi', ALL], ['clients', 'Klientët Wi-Fi', 'dev', ALL], ['ssids', 'SSID shtesë me VLAN', 'ssid', ALL], ['guest', 'Rrjeti i mysafirëve', 'guest', RT], ['wsch', 'Orari i Wi-Fi', 'sched', ALL], ['wps', 'WPS', 'wifi', ALL]]],
+    vpngrp: ['VPN', [['vpn', 'WireGuard', 'vpn', RT], ['vpnsrv', 'Serverët VPN', 'vpn', RT], ['vpn2', 'Klientët VPN', 'vpn', RT], ['zerotier', 'ZeroTier', 'net', RT], ['ipsec', 'IPSec', 'acct', RT]]],
+  };
+  window.GROUP_OF = Object.fromEntries(Object.entries(GROUPS).flatMap(([g, [, items]]) => items.map(x => [x[0], g])));
+  GEN.splice(0, GEN.length, ['wanmode', 'Mënyra e WAN', 'wan', ['router']], ['wisp', 'WISP', 'scan', ['wisp']], ['uplink', 'Rrjeti burim', 'scan', ['ext', 'client']], ['wifigrp', 'Wi-Fi', 'wifi', ALL],
+    ['vpngrp', 'VPN', 'vpn', RT], ['devices', 'Pajisjet', 'dev', ALL], ['parental', 'Kontrolli prindëror', 'guest', ['router']], ['portal', 'Captive Portal', 'portal', RT], ['firmware', 'Firmware', 'fwup', ALL]);
   DIAG.splice(0, DIAG.length, ['diagnosis', 'Diagnoza', 'diag'], ['ping', 'Ping', 'check'], ['traceroute', 'Traceroute', 'route'], ['nslookup', 'Nslookup', 'dns'], ['syslog', 'Regjistri i sistemit', 'log']);
-  [...GEN, ...Object.values(ADV).flat(), ...DIAG].forEach(x => { TITLE[x[0]] = x[1]; });
+  [...GEN, ...Object.values(ADV).flat(), ...DIAG, ...Object.values(GROUPS).flatMap(g => g[1])].forEach(x => { TITLE[x[0]] = x[1]; });
   ['trig', 'tr069'].forEach(k => { const t = [...GEN, ...Object.values(ADV).flat()].find(x => x[0] === k); if (t) t[5] = 'no'; });
   const base = pageFor;
   // eslint-disable-next-line no-global-assign
-  pageFor = async (p, s) => (s && FEAT[s] && !(s === 'admin' && false)) ? FEAT[s]() : base(p, s);
+  pageFor = async (p, s) => (s && GROUPS[s]) ? { html: `<h2>${GROUPS[s][0]}</h2>${tiles(GROUPS[s][1])}` } : (s && FEAT[s]) ? FEAT[s]() : base(p, s);
 })();

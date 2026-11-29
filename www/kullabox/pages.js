@@ -110,8 +110,9 @@ const TITLE = Object.fromEntries([...GEN, ...Object.values(ADV).flat(), ...DIAG]
 
 const tabsFor = () => [['gjendja', 'Gjendja e sistemit'], ['shpejt', 'Konfigurimi i shpejtë'], ['cilesimet', 'Cilësimet e përgjithshme'], ['avancuara', 'Cilësimet e avancuara'], ['diagnostike', 'Mjetet e diagnostikës']];
 // pages of another mode stay visible, greyed out, with the mode they need
-const tiles = list => `<div class="icons">${list.map(([k, l, ic, ms, nw, no]) => { const off = !(ms || ALL).includes(mode); return `<button class="tile${nw ? ' new' : ''}${no || off ? ' no' : ''}" ${off ? `data-needmode="${(ms || ALL).includes('router') ? 'router' : ms[0]}" title="Vetëm në mënyrën ${MODES[(ms || ALL).includes('router') ? 'router' : ms[0]]}"` : `data-sub="${k}"`}>${nw ? '<span class="pill newp tag">e re</span>' : ''}<span class="ic">${ICON(ic)}</span>${l}</button>`; }).join('')}</div>`;
-const back = p => `<button class="back" data-back="${p}">← Kthehu</button>`;
+const tiles = list => `<div class="icons">${list.map(([k, l, ic, ms, nw, no]) => { const off = !(ms || ALL).includes(mode); return `<button class="tile${nw ? ' new' : ''}${no || off ? ' no' : ''}" ${off ? `data-needmode="${(ms || ALL).includes('router') ? 'router' : ms[0]}" title="Vetëm në mënyrën ${MODES[(ms || ALL).includes('router') ? 'router' : ms[0]]}"` : `data-sub="${k}"`}><span class="ic">${ICON(ic)}</span>${l}</button>`; }).join('')}</div>`;
+// back to the menu the page came from (a group such as Wi-Fi or VPN, or the tab)
+const back = (p, g) => `<button class="back" data-back="${p}"${g ? ` data-backsub="${g}"` : ''}>← Kthehu</button>`;
 function go(p, s) { page = p; sub = s || null; render(); window.scrollTo(0, 0); }
 
 /* ---------------- pages ---------------- */
@@ -157,8 +158,8 @@ async function pStatus() {
     <dt>Lloji</dt><dd>${esc(wan.proto || '–')}</dd><dt>IP</dt><dd>${a4(wan) ? `${a4(wan).address}/${a4(wan).mask}` : '–'}</dd><dt>Gateway</dt><dd>${esc(gw(wan) || '–')}</dd>
     <dt>DNS</dt><dd>${esc((wan['dns-server'] || []).join(', ') || '–')}</dd></dl></div>` : ''}
   <div class="card"><h4>LAN</h4><dl class="kv"><dt>IP</dt><dd>${a4(lan) ? `${a4(lan).address}/${a4(lan).mask}` : '–'}</dd><dt>Pajisje të njohura</dt><dd>${Object.keys(hosts).length}</dd></dl></div>
-  <div class="card"><h4>Sistemi</h4><dl class="kv"><dt>Mënyra</dt><dd>${MODES[mode]}</dd><dt>Modeli</dt><dd>${esc(board.model || '')}</dd><dt>Softueri</dt><dd>${esc(about.version || 'KullaBox')}${about.base ? ` (baza ${esc(about.base)})` : ''}</dd>
-    <dt>Kernel</dt><dd>${esc(board.kernel || '')}</dd><dt>Ngarkesa</dt><dd>${((info.load || [0])[0] / 65536).toFixed(2)}</dd><dt>RAM</dt><dd>${used}% e ${Math.round((mem.total || 0) / 1048576)} MB</dd>
+  <div class="card"><h4>Sistemi</h4><dl class="kv"><dt>Mënyra</dt><dd>${MODES[mode]}</dd><dt>Modeli</dt><dd>${esc(board.model || '')}</dd><dt>Softueri</dt><dd>${esc(about.version || 'KullaBox')}</dd>
+   <dt>Ngarkesa</dt><dd>${((info.load || [0])[0] / 65536).toFixed(2)}</dd><dt>RAM</dt><dd>${used}% e ${Math.round((mem.total || 0) / 1048576)} MB</dd>
     <dt>Ndezur prej</dt><dd>${up(info.uptime || 0)}</dd></dl></div></div>
   ${await statusMore()}
   ${await portsSummary()}`;
@@ -364,7 +365,7 @@ async function pBackup() {
 }
 async function pFirmware() {
   const ab = await K.plugin('about').catch(() => ({}));
-  return { html: `<h2>Firmware</h2><div class="card"><dl class="kv"><dt>Versioni</dt><dd>${esc(ab.version || 'KullaBox')}${ab.base ? ` (baza ${esc(ab.base)})` : ''}</dd></dl>
+  return { html: `<h2>Firmware</h2><div class="card"><dl class="kv"><dt>Versioni</dt><dd>${esc(ab.version || 'KullaBox')}</dd></dl>
     <div class="row" style="margin-top:14px"><input id="ff" type="file" accept=".bin"></div>
     <label class="row" style="gap:8px;margin:10px 0"><input id="fk" type="checkbox" checked> Mbaj cilësimet</label>
     <div class="row"><button class="btn ghost" id="fc">Ngarko dhe kontrollo</button><button class="btn" id="fi" disabled>Instalo</button></div>
@@ -428,11 +429,11 @@ async function render() {
   const m = $('#main'); m.innerHTML = '<p class="note">Duke lexuar…</p>';
   try {
     const r = await pageFor(page, sub);
-    m.innerHTML = (sub ? back(page) : '') + r.html;
+    m.innerHTML = (sub ? back(page, (window.GROUP_OF || {})[sub]) : '') + r.html;
     m.querySelectorAll('[data-sub]').forEach(b => b.onclick = () => go(page, b.dataset.sub));
     m.querySelectorAll('[data-needmode]').forEach(b => b.onclick = () => toast(`Kjo faqe është vetëm në mënyrën ${MODES[b.dataset.needmode]}. Mënyra ndryshohet te Konfigurimi i shpejtë.`));
     m.querySelectorAll('[data-sub-go]').forEach(b => b.onclick = () => go('avancuara', b.dataset.subGo));
-    m.querySelectorAll('[data-back]').forEach(b => b.onclick = () => go(b.dataset.back));
+    m.querySelectorAll('[data-back]').forEach(b => b.onclick = () => go(b.dataset.back, b.dataset.backsub || null));
     m.querySelectorAll('input[type=checkbox]').forEach(c => c.addEventListener('change', () => { const s = c.parentElement.querySelector('span'); if (s) s.textContent = c.checked ? 'Ndezur' : 'Fikur'; }));
     if (r.bind) r.bind();
   } catch (e) { m.innerHTML = `<div class="card"><p>S'u lexua: ${esc(e.message)}</p></div>`; }
