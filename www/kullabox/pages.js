@@ -109,7 +109,8 @@ const DIAG = [['ping', 'Ping', 'check'], ['traceroute', 'Traceroute', 'route'], 
 const TITLE = Object.fromEntries([...GEN, ...Object.values(ADV).flat(), ...DIAG].map(x => [x[0], x[1]]));
 
 const tabsFor = () => [['gjendja', 'Gjendja e sistemit'], ['shpejt', 'Konfigurimi i shpejtë'], ['cilesimet', 'Cilësimet e përgjithshme'], ['avancuara', 'Cilësimet e avancuara'], ['diagnostike', 'Mjetet e diagnostikës']];
-const tiles = list => `<div class="icons">${list.filter(x => (x[3] || ALL).includes(mode)).map(([k, l, ic, , nw, no]) => `<button class="tile${nw ? ' new' : ''}${no ? ' no' : ''}" data-sub="${k}">${nw ? '<span class="pill newp tag">e re</span>' : ''}<span class="ic">${ICON(ic)}</span>${l}</button>`).join('')}</div>`;
+// pages of another mode stay visible, greyed out, with the mode they need
+const tiles = list => `<div class="icons">${list.map(([k, l, ic, ms, nw, no]) => { const off = !(ms || ALL).includes(mode); return `<button class="tile${nw ? ' new' : ''}${no || off ? ' no' : ''}" ${off ? `data-needmode="${(ms || ALL).includes('router') ? 'router' : ms[0]}" title="Vetëm në mënyrën ${MODES[(ms || ALL).includes('router') ? 'router' : ms[0]]}"` : `data-sub="${k}"`}>${nw ? '<span class="pill newp tag">e re</span>' : ''}<span class="ic">${ICON(ic)}</span>${l}</button>`; }).join('')}</div>`;
 const back = p => `<button class="back" data-back="${p}">← Kthehu</button>`;
 function go(p, s) { page = p; sub = s || null; render(); window.scrollTo(0, 0); }
 
@@ -325,7 +326,7 @@ async function pVpn() {
       <label>Gjithë trafiku përmes VPN</label><div>${chk('call', true, 'Po')}</div>
       <label>VPN kill switch</label><div>${chk('ckill', false, 'Po')}<div class="note">Kur VPN-i bie, pajisjet e LAN-it mbeten pa internet në vend që të dalin pa VPN.</div></div>
       <span></span><div><button class="btn" id="csave">Ruaj dhe zbato</button></div></div>
-      <p class="note">OpenVPN, L2TP, PPTP, ZeroTier dhe IPSec: paketat për OpenVPN/L2TP/PPTP janë në imazh; faqet e tyre vijnë më vonë.</p></div></div>`,
+      <p class="note">OpenVPN, L2TP, PPTP, ZeroTier dhe IPSec: te „Serverët VPN", „Klientët VPN", „ZeroTier" dhe „IPSec".</p></div></div>`,
     bind: () => {
       $('#wsave').onclick = () => run(async () => { const ip = $('#wi').value.trim(); if (ip4(ip)) throw new Error(ip4(ip)); await wgServerSet({ on: $('#wo').checked, port: $('#wp').value, ip }); await K.apply(); }, 'Serveri VPN u ruajt');
       document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => run(async () => { await K.del('network', b.dataset.rm); await K.apply(); }, 'Klienti u hoq'));
@@ -429,6 +430,7 @@ async function render() {
     const r = await pageFor(page, sub);
     m.innerHTML = (sub ? back(page) : '') + r.html;
     m.querySelectorAll('[data-sub]').forEach(b => b.onclick = () => go(page, b.dataset.sub));
+    m.querySelectorAll('[data-needmode]').forEach(b => b.onclick = () => toast(`Kjo faqe është vetëm në mënyrën ${MODES[b.dataset.needmode]}. Mënyra ndryshohet te Konfigurimi i shpejtë.`));
     m.querySelectorAll('[data-sub-go]').forEach(b => b.onclick = () => go('avancuara', b.dataset.subGo));
     m.querySelectorAll('[data-back]').forEach(b => b.onclick = () => go(b.dataset.back));
     m.querySelectorAll('input[type=checkbox]').forEach(c => c.addEventListener('change', () => { const s = c.parentElement.querySelector('span'); if (s) s.textContent = c.checked ? 'Ndezur' : 'Fikur'; }));

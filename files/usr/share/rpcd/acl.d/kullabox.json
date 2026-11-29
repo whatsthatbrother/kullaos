@@ -38,6 +38,9 @@
 					"online",
 					"ovpnClients",
 					"zerotier"
+				],
+				"hostapd.*": [
+					"get_clients"
 				]
 			},
 			"uci": [
@@ -94,6 +97,9 @@
 					"setTime",
 					"upgrade",
 					"wps"
+				],
+				"hostapd.*": [
+					"del_client"
 				]
 			},
 			"uci": [

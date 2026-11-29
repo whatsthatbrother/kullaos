@@ -151,6 +151,14 @@ def call(sid, obj, method, p):
         return [0, {"carrier": up, "speed": "1000F" if up else "-1F"}]
     if obj == "iwinfo" and method == "devices":
         return [0, {"devices": ["phy0-ap0", "phy1-ap0"]}]
+    if obj.startswith("hostapd.") and method == "get_clients":
+        if obj.endswith("phy1-ap0"):
+            return [0, {"clients": {"AA:BB:CC:00:00:01": {"signal": -52, "he": True, "rate": {"rx": 576000, "tx": 864000}, "bytes": {"rx": 52428800, "tx": 1073741824}, "connected_time": 5400}}}]
+        return [0, {"clients": {"AA:BB:CC:00:00:02": {"signal": -61, "ht": True, "rate": {"rx": 72000, "tx": 144000}, "bytes": {"rx": 1048576, "tx": 9437184}, "connected_time": 600}}}]
+    if obj.startswith("hostapd.") and method == "del_client":
+        return [0]
+    if obj == "iwinfo" and method == "info":
+        return [0, {"ssid": view("wireless").get("default_radio1" if "phy1" in p.get("device", "") else "default_radio0", {}).get("ssid", "")}]
     if obj == "iwinfo" and method == "scan":
         return [0, {"results": [
             {"ssid": "Fqinji-5G", "bssid": "C8:3A:35:00:00:7E", "channel": 44, "signal": -77, "encryption": {"enabled": True, "wpa": [2], "authentication": ["psk"]}},

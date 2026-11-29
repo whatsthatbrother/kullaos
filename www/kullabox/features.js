@@ -280,6 +280,46 @@ const FEAT = {
         await K.apply();
       }, 'Firewall u ruajt'); } };
   },
+  // ---------------- Wi-Fi clients: details, disconnect, block ----------------
+  async clients() {
+    const [wl, hostsR] = await Promise.all([K.get('wireless'), K.plugin('hosts').catch(() => ({}))]);
+    const hosts = hostsR.hosts || {};
+    // the access points: their hostapd objects are named hostapd.<ifname>
+    let devs = []; try { devs = (await K.call('iwinfo', 'devices')).devices || []; } catch (e) { /* no iwinfo */ }
+    const rows = [];
+    for (const d of devs) {
+      let cl = {}; try { cl = (await K.call(`hostapd.${d}`, 'get_clients')).clients || {}; } catch (e) { continue; }
+      let ssid = ''; try { ssid = (await K.call('iwinfo', 'info', { device: d })).ssid || ''; } catch (e) { /* no info */ }
+      for (const [mac, c] of Object.entries(cl)) rows.push({ dev: d, mac: mac.toLowerCase(), c, ssid, band: d.startsWith('phy0') ? '2.4 GHz' : '5 GHz' });
+    }
+    const blocked = [...new Set(['default_radio0', 'default_radio1'].flatMap(s => wl[s] && wl[s].macfilter === 'deny' ? asList(wl[s].maclist) : []))];
+    const mb = b => b > 1073741824 ? `${(b / 1073741824).toFixed(2)} GB` : `${(b / 1048576).toFixed(1)} MB`;
+    const dur = s => s >= 3600 ? `${Math.floor(s / 3600)} orë ${Math.floor(s % 3600 / 60)} min` : `${Math.floor(s / 60)} min`;
+    const std = c => c.he ? 'Wi-Fi 6' : c.vht ? 'Wi-Fi 5' : c.ht ? 'Wi-Fi 4' : 'më i vjetër';
+    return { html: `<h2>Klientët Wi-Fi</h2><div class="card"><div class="scroll"><table><tr><th>Pajisja</th><th>IP</th><th>MAC</th><th>Rrjeti</th><th>Sinjali</th><th>Shpejtësia ↓/↑</th><th>Trafiku ↓/↑</th><th>Lidhur prej</th><th>Standardi</th><th></th></tr>
+      ${rows.length ? rows.map(r => { const h = hosts[r.mac] || {}; const c = r.c; return `<tr><td>${esc(h.name || '–')}</td><td>${esc(h.ip || '–')}</td><td>${esc(r.mac)}</td><td>${esc(r.ssid)} · ${r.band}</td>
+        <td>${c.signal ? `${c.signal} dBm` : '–'}</td><td>${c.rate ? `${Math.round((c.rate.tx || 0) / 1000)}/${Math.round((c.rate.rx || 0) / 1000)} Mbps` : '–'}</td>
+        <td>${c.bytes ? `${mb(c.bytes.tx || 0)} / ${mb(c.bytes.rx || 0)}` : '–'}</td><td>${c.connected_time ? dur(c.connected_time) : '–'}</td><td>${std(c)}</td>
+        <td class="row" style="gap:6px"><button class="btn ghost" data-kick="${r.dev}|${r.mac}">Shkëpute</button><button class="btn ghost" data-block="${r.mac}">Blloko</button></td></tr>`; }).join('')
+      : '<tr><td colspan="10" class="note">Asnjë klient Wi-Fi i lidhur.</td></tr>'}</table></div>
+      <h4 style="margin-top:18px">Të bllokuarit</h4>${blocked.length ? `<div class="scroll"><table><tr><th>MAC</th><th>Pajisja</th><th></th></tr>${blocked.map(m => `<tr><td>${esc(m)}</td><td>${esc((hosts[m] || {}).name || '–')}</td><td><button class="btn ghost" data-unblock="${esc(m)}">Zhblloko</button></td></tr>`).join('')}</table></div>` : '<p class="note">Asnjë pajisje e bllokuar.</p>'}
+      <div class="row" style="margin-top:12px"><input id="bm" placeholder="aa:bb:cc:dd:ee:ff" style="max-width:220px"><button class="btn ghost" id="badd">Blloko MAC</button><button class="btn ghost" id="cref">Rifresko</button></div></div>`,
+      bind: () => {
+        const setBlock = async (mac, on) => {
+          const w = await K.get('wireless');
+          for (const s of Object.keys(w).filter(k => w[k]['.type'] === 'wifi-iface' && w[k].mode === 'ap')) {
+            const l = asList(w[s].maclist).filter(x => x !== mac); if (on) l.push(mac);
+            await K.set('wireless', s, l.length ? { macfilter: 'deny', maclist: l } : { macfilter: 'disable', maclist: [] });
+          }
+          await K.apply();
+        };
+        document.querySelectorAll('[data-kick]').forEach(b => b.onclick = () => run(async () => { const [d, m] = b.dataset.kick.split('|'); await K.call(`hostapd.${d}`, 'del_client', { addr: m, reason: 5, deauth: true, ban_time: 0 }); }, 'Klienti u shkëput (mund të lidhet përsëri)'));
+        document.querySelectorAll('[data-block]').forEach(b => b.onclick = () => run(async () => { await setBlock(b.dataset.block, true); for (const d of devs) await K.call(`hostapd.${d}`, 'del_client', { addr: b.dataset.block, reason: 5, deauth: true, ban_time: 0 }).catch(() => {}); }, 'Pajisja u bllokua'));
+        document.querySelectorAll('[data-unblock]').forEach(b => b.onclick = () => run(() => setBlock(b.dataset.unblock, false), 'Pajisja u zhbllokua'));
+        $('#badd').onclick = () => run(async () => { const m = $('#bm').value.trim().toLowerCase(); if (!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(m)) throw new Error('MAC e pavlefshme'); await setBlock(m, true); }, 'Pajisja u bllokua');
+        $('#cref').onclick = () => render();
+      } };
+  },
   // ---------------- VPN servers: OpenVPN, L2TP, PPTP ----------------
   async vpnsrv() {
     const [oc, l2, pp, fw] = await Promise.all([K.plugin('ovpnClients').catch(() => ({})), K.plugin('l2tpGet').catch(() => ({})), K.get('pptpd').catch(() => ({})), K.get('firewall')]);
@@ -362,7 +402,10 @@ const FEAT = {
   // ---------------- not (yet) possible ----------------
   trig: async () => card('Port trigger', `<span class="pill offp">S'është ende</span><p class="note">Port trigger kërkon një modul të veçantë të kernelit që s'është në OpenWrt 25.12. Përdor Port forwards ose UPnP.</p>`),
   tr069: async () => card('TR069', `<span class="pill offp">S'mund të shtohet</span><p class="note">OpenWrt 25.12 s'ka asnjë paketë TR069 (easycwmp/icwmp mungojnë). Përdoret vetëm nga ofruesit për menaxhim në distancë.</p>`),
-  lang: async () => card('Gjuha', `<p>Shqip</p><p class="note">KullaBox është tash vetëm në shqip.</p>`),
+  async lang() {
+    return { html: `<h2>Gjuha</h2><div class="card">${form([field('Gjuha e ndërfaqes', sel('lg', [['en', 'English'], ['sq', 'Shqip']], getLang()))], 'Ruaj')}</div>`,
+      bind: () => { $('#save').onclick = () => { setLang($('#lg').value); location.reload(); }; } };
+  },
 };
 // a report for support: the diagnosis, the system and the log, as one text file
 async function downloadReport() {
@@ -391,7 +434,7 @@ async function domainsApply() {
   put(ADV['Sistemi'], [['time', 'Ora e sistemit', 'time', ALL], ['firmware', 'Firmware', 'fwup', ALL], ['backup', 'Backup / Rikthim', 'backup', ALL], ['admin', 'Administrimi', 'admin', ALL], ['acct', 'Llogaria e admin-it', 'acct', ALL],
     ['lang', 'Gjuha', 'lang', ALL], ['hostname', 'Emri i pajisjes', 'admin', ALL], ['treboot', 'Rinisja me orar', 'sched', ALL], ['reboot', 'Rinisja', 'reboot', ALL], ['reset', 'Rikthim në fabrikë', 'reset', ALL], ['led', 'LED', 'led', ALL], ['tr069', 'TR069', 'tr', ['router']]]);
   GEN.splice(0, GEN.length, ['wanmode', 'Mënyra e WAN', 'wan', ['router']], ['wisp', 'WISP', 'scan', ['wisp']], ['uplink', 'Rrjeti burim', 'scan', ['ext', 'client']], ['wireless', 'Wi-Fi', 'wifi', ALL], ['ssids', 'SSID shtesë me VLAN', 'ssid', ALL, 1],
-    ['devices', 'Pajisjet', 'dev', ALL], ['vpn', 'VPN (WireGuard)', 'vpn', RT], ['vpn2', 'Klientët VPN', 'vpn', RT], ['vpnsrv', 'Serverët VPN', 'vpn', RT], ['zerotier', 'ZeroTier', 'net', RT], ['ipsec', 'IPSec', 'acct', RT], ['parental', 'Kontrolli prindëror', 'guest', ['router']], ['portal', 'Captive Portal', 'portal', RT], ['firmware', 'Firmware', 'fwup', ALL]);
+    ['clients', 'Klientët Wi-Fi', 'wifi', ALL], ['devices', 'Pajisjet', 'dev', ALL], ['vpn', 'VPN (WireGuard)', 'vpn', RT], ['vpn2', 'Klientët VPN', 'vpn', RT], ['vpnsrv', 'Serverët VPN', 'vpn', RT], ['zerotier', 'ZeroTier', 'net', RT], ['ipsec', 'IPSec', 'acct', RT], ['parental', 'Kontrolli prindëror', 'guest', ['router']], ['portal', 'Captive Portal', 'portal', RT], ['firmware', 'Firmware', 'fwup', ALL]);
   DIAG.splice(0, DIAG.length, ['diagnosis', 'Diagnoza', 'diag'], ['ping', 'Ping', 'check'], ['traceroute', 'Traceroute', 'route'], ['nslookup', 'Nslookup', 'dns'], ['syslog', 'Regjistri i sistemit', 'log']);
   [...GEN, ...Object.values(ADV).flat(), ...DIAG].forEach(x => { TITLE[x[0]] = x[1]; });
   ['trig', 'tr069'].forEach(k => { const t = [...GEN, ...Object.values(ADV).flat()].find(x => x[0] === k); if (t) t[5] = 'no'; });
