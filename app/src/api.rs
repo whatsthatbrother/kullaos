@@ -71,17 +71,32 @@ impl Client {
     }
 
     fn post(&self, body: &str) -> Result<Value, String> {
+        let (code, b) = self.http("/ubus", "application/json", body.as_bytes())?;
+        if !(200..300).contains(&code) { return Err(format!("HTTP {code}")); }
+        serde_json::from_slice(&b).map_err(|e| format!("bad answer: {e}"))
+    }
+
+    /// files to and from the router through cgi-io (backup download, file upload), with this session's rights
+    pub fn cgi(&self, path: &str, ctype: &str, body: &[u8]) -> Result<Vec<u8>, String> {
+        let (code, b) = self.http(path, ctype, body)?;
+        if !(200..300).contains(&code) { return Err(format!("HTTP {code}")); }
+        Ok(b)
+    }
+
+    /// one HTTP POST: (status, body)
+    fn http(&self, path: &str, ctype: &str, body: &[u8]) -> Result<(u16, Vec<u8>), String> {
         let port = if self.plain { 80 } else { 443 };
         let host_port = if self.addr.contains(':') { self.addr.clone() } else { format!("{}:{port}", self.addr) };
         let host = host_port.rsplit_once(':').map(|x| x.0).unwrap_or(&host_port).to_string();
         let sa = host_port.to_socket_addrs().map_err(|e| format!("{}: {e}", self.addr))?.next().ok_or("no address")?;
         let tcp = TcpStream::connect_timeout(&sa, Duration::from_secs(5)).map_err(|e| format!("cannot connect to {}: {e}", self.addr))?;
         tcp.set_read_timeout(Some(Duration::from_secs(60))).ok();
-        let req = format!("POST /ubus HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        let mut req = format!("POST {path} HTTP/1.1\r\nHost: {host}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).into_bytes();
+        req.extend_from_slice(body);
         let mut resp = Vec::new();
         if self.plain {
             let mut s = tcp;
-            s.write_all(req.as_bytes()).map_err(|e| format!("send: {e}"))?;
+            s.write_all(&req).map_err(|e| format!("send: {e}"))?;
             let _ = s.read_to_end(&mut resp);
         } else {
             let name = ServerName::try_from(host.clone()).map_err(|_| format!("bad address {host}"))?;
@@ -95,7 +110,7 @@ impl Client {
                 Some(_) => {}
                 None => remember(&self.addr, &fp),
             }
-            tls.write_all(req.as_bytes()).and_then(|_| tls.flush()).map_err(|e| format!("send: {e}"))?;
+            tls.write_all(&req).and_then(|_| tls.flush()).map_err(|e| format!("send: {e}"))?;
             match tls.read_to_end(&mut resp) {
                 Ok(_) => {}
                 Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => {}
@@ -107,8 +122,7 @@ impl Client {
         let mut body = resp[split + 4..].to_vec();
         if head.to_ascii_lowercase().contains("transfer-encoding: chunked") { body = unchunk(&body); }
         let code: u16 = head.split_whitespace().nth(1).and_then(|c| c.parse().ok()).unwrap_or(0);
-        if !(200..300).contains(&code) { return Err(format!("HTTP {code}")); }
-        serde_json::from_slice(&body).map_err(|e| format!("bad answer: {e}"))
+        Ok((code, body))
     }
 
     fn raw_call(&self, obj: &str, method: &str, args: &Value) -> Result<(i64, Value), String> {

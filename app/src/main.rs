@@ -7,6 +7,7 @@ mod api;
 mod more;
 mod net;
 mod pages;
+mod sys;
 mod ui;
 
 use eframe::egui::{self, Color32, RichText};
