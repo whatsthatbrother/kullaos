@@ -18,6 +18,7 @@ if [ -z "$(uci -q get kullabox.main.svcinit)" ]; then
 fi
 # the Wi-Fi client IP table starts at every boot
 /etc/init.d/kb-seen enable 2>/dev/null; /etc/init.d/kb-seen start 2>/dev/null
+/etc/init.d/kb-led enable 2>/dev/null; /etc/init.d/kb-led start 2>/dev/null
 # root logs in with the KullaBox rights as well
 uci -q del_list rpcd.@login[0].read='kullabox'; uci -q add_list rpcd.@login[0].read='kullabox'
 uci -q del_list rpcd.@login[0].write='kullabox'; uci -q add_list rpcd.@login[0].write='kullabox'

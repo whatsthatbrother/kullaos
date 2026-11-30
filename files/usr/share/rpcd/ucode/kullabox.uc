@@ -240,12 +240,12 @@ const methods = {
 	ledSet: {
 		args: { on: true },
 		call: function(req) {
-			for (let d in split(trim(sh('ls /sys/class/leds').output), '\n')) {
-				if (!d) continue;
-				if (req.args.on) sh(`/etc/init.d/led restart >/dev/null 2>&1`);
-				else { writefile(`/sys/class/leds/${d}/trigger`, 'none'); writefile(`/sys/class/leds/${d}/brightness`, '0'); }
-			}
-			return { result: true };
+			// the choice is kept in kullabox.led.off; /etc/init.d/kb-led keeps the LEDs dark after boot and after reloads
+			const on = req.args.on === true || req.args.on === 1 || req.args.on === '1' || req.args.on === 'true';
+			sh(`uci -q set kullabox.led=kullabox; uci set kullabox.led.off=${on ? 0 : 1}; uci commit kullabox`);
+			if (on) sh('/etc/init.d/led restart >/dev/null 2>&1');
+			else sh('/etc/init.d/kb-led start >/dev/null 2>&1');
+			return { result: true, off: trim(sh('uci -q get kullabox.led.off').output) == '1' };
 		}
 	},
 	// health for the status page: CPU and Wi-Fi temperatures (°C), storage of the settings partition (KB), conntrack
