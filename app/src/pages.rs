@@ -62,7 +62,7 @@ pub fn title(key: &str) -> &'static str { find(&tree(), key).map(|x| x.0).unwrap
 pub fn size(key: &str) -> [f32; 2] {
     match key {
         "status" => [900.0, 640.0], "terminal" => [800.0, 460.0], "clients" => [980.0, 420.0], "wireless" => [960.0, 640.0],
-        "syslog" => [900.0, 460.0], "devices" | "fwd" | "route" | "bind" | "macf" | "ipf" | "wol" => [760.0, 440.0],
+        "syslog" => [900.0, 460.0], "devices" | "fwd" | "route" | "bind" | "macf" | "ipf" | "wol" => [760.0, 440.0], "vpn" | "vpnsrv" => [1000.0, 680.0], "vpn2" => [940.0, 460.0], "ssids" | "guest" => [700.0, 600.0], "ipsec" | "zerotier" | "wsch" => [620.0, 460.0],
         "firmware" => [640.0, 460.0], "wanmode" | "ddns" | "dhcp" => [620.0, 520.0], _ => [560.0, 360.0],
     }
 }
@@ -131,6 +131,15 @@ pub fn page(app: &mut App, ui: &mut egui::Ui, w: &mut Win) {
         "reset" => reboot(app, ui, w, true),
         "ping" | "traceroute" | "nslookup" => tool(app, ui, w),
         "syslog" => text_page(app, ui, "syslog", "logread | tail -n 500"),
+        "guest" => crate::more::guest(app, ui, w),
+        "ssids" => crate::more::ssids(app, ui, w),
+        "wsch" => crate::more::wsch(app, ui, w),
+        "wps" => crate::more::wps(app, ui, w),
+        "vpn" => crate::more::wireguard(app, ui, w),
+        "vpnsrv" => crate::more::vpnsrv(app, ui, w),
+        "vpn2" => crate::more::vpn2(app, ui, w),
+        "zerotier" => crate::more::zerotier(app, ui, w),
+        "ipsec" => crate::more::ipsec(app, ui, w),
         k if form_def(k).is_some() => { let f = form_def(k).unwrap(); form_page(app, ui, w, &f); }
         k if list_def(k).is_some() => { let l = list_def(k).unwrap(); list_page(app, ui, w, &l); }
         _ => web_page(app, ui, w),
@@ -150,13 +159,13 @@ fn web_page(app: &mut App, ui: &mut egui::Ui, w: &mut Win) {
 }
 
 // ------------------------------------------------------------------------------------------------ helpers ------
-fn uci_apply(c: &mut api::Client) -> Result<Value, String> { c.call("uci", "apply", json!({ "rollback": false })) }
+pub fn uci_apply(c: &mut api::Client) -> Result<Value, String> { c.call("uci", "apply", json!({ "rollback": false })) }
 fn term(c: &mut api::Client, cmd: &str) -> Result<String, String> {
     let r = c.call("kullabox", "term", json!({ "cmd": cmd, "cwd": "/root" }))?;
     Ok(s(&r["output"]))
 }
-fn ip4(v: &str) -> bool { let p: Vec<&str> = v.split('.').collect(); p.len() == 4 && p.iter().all(|x| x.parse::<u8>().is_ok()) }
-fn sections_of<'a>(vals: &'a Map<String, Value>, typ: &str) -> Vec<(&'a String, &'a Value)> {
+pub fn ip4(v: &str) -> bool { let p: Vec<&str> = v.split('.').collect(); p.len() == 4 && p.iter().all(|x| x.parse::<u8>().is_ok()) }
+pub fn sections_of<'a>(vals: &'a Map<String, Value>, typ: &str) -> Vec<(&'a String, &'a Value)> {
     let mut v: Vec<(&String, &Value)> = vals.iter().filter(|(_, x)| s(&x[".type"]) == typ).collect();
     v.sort_by_key(|(_, x)| x[".index"].as_i64().unwrap_or(0));
     v
@@ -236,7 +245,7 @@ fn wifi_fields(r: u8, band: &str, smart: bool) -> Vec<F> {
     v.into_iter().filter(|x| !(smart && r == 1 && x.p.starts_with("wireless.default_radio") && shared.contains(&x.p.rsplit('.').next().unwrap_or("")))).collect()
 }
 
-fn load_configs(app: &mut App, key: &str, cfgs: Vec<String>) {
+pub fn load_configs(app: &mut App, key: &str, cfgs: Vec<String>) {
     app.want(key, Duration::from_secs(3600), move |c| {
         let mut m = Map::new();
         for cfg in cfgs { m.insert(cfg.clone(), c.call("uci", "get", json!({ "config": cfg })).unwrap_or(json!({ "values": {} }))); }
