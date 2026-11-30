@@ -298,15 +298,31 @@ const FEAT = {
       for (const [mac, c] of Object.entries(cl)) rows.push({ dev: d, mac: mac.toLowerCase(), c, ssid, band: d.startsWith('phy0') ? '2.4 GHz' : '5 GHz' });
     }
     const blocked = [...new Set(['default_radio0', 'default_radio1'].flatMap(s => wl[s] && wl[s].macfilter === 'deny' ? asList(wl[s].maclist) : []))];
-    const mb = b => b > 1073741824 ? `${(b / 1073741824).toFixed(2)} GB` : `${(b / 1048576).toFixed(1)} MB`;
-    const dur = s => s >= 3600 ? `${Math.floor(s / 3600)} orë ${Math.floor(s % 3600 / 60)} min` : `${Math.floor(s / 60)} min`;
-    const std = c => c.he ? 'Wi-Fi 6' : c.vht ? 'Wi-Fi 5' : c.ht ? 'Wi-Fi 4' : 'më i vjetër';
-    return { html: `<h2>Klientët Wi-Fi</h2><div class="card"><div class="scroll"><table><tr><th>Pajisja</th><th>IP</th><th>MAC</th><th>Rrjeti</th><th>Sinjali</th><th>Shpejtësia ↓/↑</th><th>Trafiku ↓/↑</th><th>Lidhur prej</th><th>Standardi</th><th></th></tr>
-      ${rows.length ? rows.map(r => { const h = hosts[r.mac] || {}; const c = r.c; return `<tr><td>${esc(h.name || '–')}</td><td>${esc(h.ip || '–')}</td><td>${esc(r.mac)}</td><td>${esc(r.ssid)} · ${r.band}</td>
-        <td>${c.signal ? `${c.signal} dBm` : '–'}</td><td>${c.rate ? `${Math.round((c.rate.tx || 0) / 1000)}/${Math.round((c.rate.rx || 0) / 1000)} Mbps` : '–'}</td>
-        <td>${c.bytes ? `${mb(c.bytes.tx || 0)} / ${mb(c.bytes.rx || 0)}` : '–'}</td><td>${c.connected_time ? dur(c.connected_time) : '–'}</td><td>${std(c)}</td>
-        <td class="row" style="gap:6px"><button class="btn ghost" data-kick="${r.dev}|${r.mac}">Shkëpute</button><button class="btn ghost" data-block="${r.mac}">Blloko</button></td></tr>`; }).join('')
-      : '<tr><td colspan="10" class="note">Asnjë klient Wi-Fi i lidhur.</td></tr>'}</table></div>
+    const mb = b => b >= 1073741824 ? `${(b / 1073741824).toFixed(2)} GB` : b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.round(b / 1024)} KB`;
+    const dur = s => s >= 86400 ? `${Math.floor(s / 86400)}d ${Math.floor(s % 86400 / 3600)}h` : s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m` : `${Math.floor(s / 60)}m ${s % 60}s`;
+    const std = c => c.he ? 'Wi-Fi 6' : c.vht ? 'Wi-Fi 5' : c.ht ? 'Wi-Fi 4' : 'Wi-Fi';
+    // experience: the signal as a share of a good link (-50 dBm = 100 %, -90 dBm = 0 %)
+    const exp = sig => sig ? Math.max(0, Math.min(100, Math.round((sig + 90) * 2.5))) : null;
+    const expCls = e => e >= 70 ? 'ok' : e >= 40 ? 'warnp' : 'bad';
+    // a "private" (randomised) MAC has the locally-administered bit set
+    const vendor = m => (parseInt(m.slice(0, 2), 16) & 2) ? 'MAC private' : '–';
+    const devIcon = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="11" rx="1.5"/><path d="M8 20h8M12 16v4"/></svg>';
+    window.__kbRates = window.__kbRates || {};
+    return { html: `<h2>Klientët Wi-Fi <span class="pill ok cl-count">${rows.length}</span></h2><div class="card clcard"><div class="scroll"><table class="ctable"><thead><tr><th>Emri</th><th>Prodhuesi</th><th>Lidhja</th><th>Adresa IP</th><th>Rrjeti Wi-Fi</th><th>Përvoja</th><th>Shkarkim</th><th>Ngarkim</th><th>Përdorimi</th><th>Lidhur prej</th><th></th></tr></thead><tbody>
+      ${rows.length ? rows.map(r => { const h = hosts[r.mac] || {}; const c = r.c; const e = exp(c.signal); return `<tr data-mac="${r.mac}">
+        <td><div class="cl-name"><span class="cl-dot"></span><span class="cl-ic">${devIcon}</span><div><b>${esc(h.name || 'Pa emër')}</b><small>${esc(r.mac)}</small></div></div></td>
+        <td class="note">${vendor(r.mac)}</td>
+        <td>${r.band}, ${std(c)}</td>
+        <td>${esc(h.ip || '–')}</td>
+        <td>${esc(r.ssid || '–')}</td>
+        <td>${e == null ? '–' : `<span class="cl-exp ${expCls(e)}">${e}%</span><small class="note"> ${c.signal} dBm</small>`}</td>
+        <td class="cl-down"><span class="cl-arrow dn">↓</span> <span>–</span></td>
+        <td class="cl-up"><span class="cl-arrow upa">↑</span> <span>–</span></td>
+        <td class="cl-use">${c.bytes ? mb((c.bytes.tx || 0) + (c.bytes.rx || 0)) : '–'}</td>
+        <td class="cl-time">${c.connected_time ? dur(c.connected_time) : '–'}</td>
+        <td><div class="cl-act"><button class="btn ghost sm" data-kick="${r.dev}|${r.mac}" title="Shkëpute">Shkëpute</button><button class="btn ghost sm danger" data-block="${r.mac}" title="Blloko">Blloko</button></div></td></tr>`; }).join('')
+      : '<tr><td colspan="11" class="note">Asnjë klient Wi-Fi i lidhur.</td></tr>'}</tbody></table></div>
+      <p class="note" style="margin-top:8px">Shkarkimi dhe ngarkimi tregojnë shpejtësinë e tanishme dhe rifreskohen çdo 5 sekonda.</p>
       ${rows.length && rows.every(r => !(hosts[r.mac] || {}).ip) ? `<details style="margin-top:12px"><summary class="note">IP-të s'shihen ende: diagnoza</summary><pre>${esc(Object.entries(seen).map(([k, v]) => `${k}: ${v}`).join('\n'))}</pre></details>` : ''}
       <h4 style="margin-top:18px">Të bllokuarit</h4>${blocked.length ? `<div class="scroll"><table><tr><th>MAC</th><th>Pajisja</th><th></th></tr>${blocked.map(m => `<tr><td>${esc(m)}</td><td>${esc((hosts[m] || {}).name || '–')}</td><td><button class="btn ghost" data-unblock="${esc(m)}">Zhblloko</button></td></tr>`).join('')}</table></div>` : '<p class="note">Asnjë pajisje e bllokuar.</p>'}
       <div class="row" style="margin-top:12px"><input id="bm" placeholder="aa:bb:cc:dd:ee:ff" style="max-width:220px"><button class="btn ghost" id="badd">Blloko MAC</button><button class="btn ghost" id="cref">Rifresko</button></div></div>`,
@@ -324,6 +340,26 @@ const FEAT = {
         document.querySelectorAll('[data-unblock]').forEach(b => b.onclick = () => run(() => setBlock(b.dataset.unblock, false), 'Pajisja u zhbllokua'));
         $('#badd').onclick = () => run(async () => { const m = $('#bm').value.trim().toLowerCase(); if (!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(m)) throw new Error('MAC e pavlefshme'); await setBlock(m, true); }, 'Pajisja u bllokua');
         $('#cref').onclick = () => render();
+        clearInterval(window.__kbClT);
+        const tick = async () => {
+          if (!document.querySelector('.ctable')) { clearInterval(window.__kbClT); return; }
+          const now = Date.now();
+          for (const d of devs) {
+            let cl = {}; try { cl = (await K.call(`hostapd.${d}`, 'get_clients')).clients || {}; } catch (e) { continue; }
+            for (const [mac, c] of Object.entries(cl)) {
+              const m = mac.toLowerCase(), tr0 = document.querySelector(`tr[data-mac="${m}"]`); if (!tr0 || !c.bytes) continue;
+              const prev = window.__kbRates[m], tx = c.bytes.tx || 0, rx = c.bytes.rx || 0;
+              if (prev && now > prev.t) {
+                const sec = (now - prev.t) / 1000, mbps = b => Math.max(0, b * 8 / sec / 1e6);
+                tr0.querySelector('.cl-down span:last-child').textContent = `${mbps(tx - prev.tx).toFixed(2)} Mbps`;
+                tr0.querySelector('.cl-up span:last-child').textContent = `${mbps(rx - prev.rx).toFixed(2)} Mbps`;
+              }
+              window.__kbRates[m] = { t: now, tx, rx };
+              tr0.querySelector('.cl-use').textContent = mb(tx + rx);
+            }
+          }
+        };
+        tick(); window.__kbClT = setInterval(tick, 5000);
       } };
   },
   // ---------------- VPN servers: OpenVPN, L2TP, PPTP ----------------

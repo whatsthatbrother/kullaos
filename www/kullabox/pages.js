@@ -540,6 +540,7 @@ async function render() {
   document.querySelectorAll('.tab').forEach(b => b.onclick = () => go(b.dataset.p));
   $('#modename').textContent = `Mënyra: ${MODES[mode]}`;
   const m = $('#main'); m.innerHTML = '<p class="note">Duke lexuar…</p>';
+  m.classList.toggle('wide', sub === 'clients');
   try {
     const r = await pageFor(page, sub);
     m.innerHTML = (sub ? back(page, (window.GROUP_OF || {})[sub]) : '') + r.html;
@@ -552,14 +553,16 @@ async function render() {
   } catch (e) { m.innerHTML = `<div class="card"><p>S'u lexua: ${esc(e.message)}</p></div>`; }
 }
 window.showLogin = function () {
+  document.body.classList.remove('boot');
   $('#tabs').innerHTML = ''; $('#logout').hidden = true;
   $('#main').innerHTML = `<div class="card login"><h2>Hyrja</h2><div class="form" style="grid-template-columns:1fr"><label for="u">Përdoruesi</label><input id="u" value="root"><label for="pw">Fjalëkalimi</label><input id="pw" type="password"><button class="btn" id="go">Hyr</button><div class="err" id="lerr"></div></div></div>`;
   const doLogin = async () => { try { await K.login($('#u').value, $('#pw').value); await start(); } catch (e) { $('#lerr').textContent = e.message; } };
   $('#go').onclick = doLogin; $('#pw').onkeydown = e => { if (e.key === 'Enter') doLogin(); };
 };
 async function start() {
+  if (K.sid === NULL_SID) { window.showLogin(); return; }
   try { const kb = await K.get('kullabox').catch(e => { if (/Seanca|Access/.test(e.message)) throw e; return {}; }); await K.call('system', 'board'); mode = (kb.main && kb.main.mode) || 'router'; } catch (e) { window.showLogin(); return; }
   $('#logout').hidden = false; $('#logout').onclick = async () => { try { await K.call('session', 'destroy', {}); } catch (e) { /* gone */ } K.logout(); };
-  render();
+  await render(); document.body.classList.remove('boot');
 }
 start();
