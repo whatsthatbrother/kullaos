@@ -162,3 +162,5 @@ input,select,textarea{background:rgba(255,255,255,.55);-webkit-backdrop-filter:b
 [hidden]{display:none!important}
 .boot .top,.boot .tabs,.boot main{visibility:hidden}
 #main.wide{max-width:1680px}
+
+body.boot{visibility:visible}
