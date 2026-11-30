@@ -1,0 +1,20 @@
+[package]
+name = "kullabox"
+version = "2.0.0"
+edition = "2021"
+description = "KullaBox - Windows app for KullaBox routers (WinBox-style)"
+license = "GPL-2.0-only"
+
+[dependencies]
+eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow"] }
+serde_json = "1"
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12"] }
+rustls-rustcrypto = "0.0.2-alpha"
+sha2 = "0.10"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

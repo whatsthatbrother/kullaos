@@ -237,8 +237,11 @@ class H(http.server.SimpleHTTPRequestHandler):
         if self.path != "/ubus":
             self.send_error(404); return
         req = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
-        sid, obj, method, params = req["params"]
-        res = {"jsonrpc": "2.0", "id": req.get("id"), "result": call(sid, obj, method, params or {})}
+        if req.get("method") == "list":
+            res = {"jsonrpc": "2.0", "id": req.get("id"), "result": {"hostapd.phy0-ap0": {}, "hostapd.phy1-ap0": {}}}
+        else:
+            sid, obj, method, params = req["params"]
+            res = {"jsonrpc": "2.0", "id": req.get("id"), "result": call(sid, obj, method, params or {})}
         b = json.dumps(res).encode()
         self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
 
