@@ -21,7 +21,7 @@ fn add(c: &mut api::Client, cfg: &str, typ: &str, vals: Value, name: Option<&str
 }
 fn as_list(v: &Value) -> Vec<String> { match v { Value::Array(a) => a.iter().map(s).collect(), Value::String(x) if !x.is_empty() => x.split_whitespace().map(str::to_string).collect(), _ => vec![] } }
 /// apply with rollback, then confirm once the router answers again; if it never does, the change undoes itself
-fn apply_safe(c: &mut api::Client) -> Result<Value, String> {
+pub fn apply_safe(c: &mut api::Client) -> Result<Value, String> {
     match c.call("uci", "apply", json!({ "rollback": true, "timeout": 90 })) { Ok(_) => {} Err(e) => return Err(e) }
     for _ in 0..20 {
         std::thread::sleep(std::time::Duration::from_secs(3));

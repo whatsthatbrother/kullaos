@@ -22,4 +22,4 @@ mkdir -p ~/kullabox-cudy && cp -r $W/src $W/Cargo.toml $W/build.rs $W/assets ~/k
 export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=$M/bin/x86_64-w64-mingw32-gcc
 export CC_x86_64_pc_windows_gnu=$M/bin/x86_64-w64-mingw32-gcc AR_x86_64_pc_windows_gnu=$M/root/usr/bin/x86_64-w64-mingw32-ar
 cargo build --release --offline --target x86_64-pc-windows-gnu 2>&1 | grep -E "^(error|warning)|-->|Finished|no icon" | head -40
-cp target/x86_64-pc-windows-gnu/release/kullabox.exe $W/KullaBox.exe && ls -la $W/KullaBox.exe
+cp target/x86_64-pc-windows-gnu/release/kullabox.exe $W/KullaBox-new.exe && ls -la $W/KullaBox-new.exe

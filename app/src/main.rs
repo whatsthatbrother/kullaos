@@ -4,6 +4,7 @@
 //! cards, switches). New Terminal exists only here. Requests run on a worker thread, so nothing freezes.
 #![windows_subsystem = "windows"]
 mod api;
+mod last;
 mod more;
 mod net;
 mod pages;
