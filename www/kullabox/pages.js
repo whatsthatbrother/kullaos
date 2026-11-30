@@ -574,6 +574,8 @@ async function start() {
   $('#logout').hidden = false; $('#logout').onclick = async () => { try { await K.call('session', 'destroy', {}); } catch (e) { /* gone */ } K.logout(); };
   await render(); document.body.classList.remove('boot');
   updateBanner();
+  // a link to one page (#s=key), used by the KullaBox app for pages it does not draw yet
+  const hs = /^#s=(\w+)/.exec(location.hash); if (hs) go(DIAG.some(d => d[0] === hs[1]) ? 'diagnostike' : hs[1] === 'mode' ? 'shpejt' : 'cilesimet', hs[1] === 'mode' ? null : hs[1]);
 }
 // "New update available" at the top, once per login session; its button goes straight to the download
 async function updateBanner() {

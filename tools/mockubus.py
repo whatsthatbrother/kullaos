@@ -147,6 +147,8 @@ def call(sid, obj, method, p):
             {"interface": "wan", "up": True, "proto": view("network")["wan"].get("proto"), "ipv4-address": [{"address": "192.168.0.10", "mask": 24}],
              "route": [{"target": "0.0.0.0", "mask": 0, "nexthop": "192.168.0.1"}], "dns-server": ["192.168.0.1"]}]}]
     if obj == "network.device" and method == "status":
+        if not p.get("name"):
+            return [0, {n: {"carrier": n in ("wan", "lan1"), "speed": "1000F" if n in ("wan", "lan1") else "-1F", "statistics": {"rx_bytes": 123456789, "tx_bytes": 2345678}} for n in ("wan", "lan1", "lan2", "lan3", "br-lan")}]
         up = p.get("name") in ("wan", "lan1")
         return [0, {"carrier": up, "speed": "1000F" if up else "-1F"}]
     if obj == "iwinfo" and method == "devices":
