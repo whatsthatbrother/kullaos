@@ -120,7 +120,7 @@ const EN = {
   'Shkarko raportin': 'Download report', 'Interneti': 'Internet', 'Në rregull': 'OK', 'Problem': 'Problem', 'Shkëputur': 'Disconnected', 'S\'përdoret në këtë mënyrë': 'Not used in this mode',
   'Nise': 'Start', 'Shkarko': 'Download', 'Duke punuar…': 'Working…', 'Adresë e pavlefshme': 'Invalid address', 'Host i pavlefshëm': 'Invalid host',
   'Fikur (DMZ)': 'Off', 'Shqip': 'Albanian', 'English': 'English', 'Gjuha e ndërfaqes': 'Interface language',
-  'Ruaj': 'Save', 'Rilidhe': 'Reconnect', 'Harroje': 'Forget', 'Pajisja u harrua': 'The device was forgotten',
+  'Ruaj': 'Save', 'Ka përditësim të ri': 'New update available', 'Versioni yt': 'Your version', 'Përditëso tani': 'Update now', 'Mbyll': 'Close', 'Rilidhe': 'Reconnect', 'Harroje': 'Forget', 'Pajisja u harrua': 'The device was forgotten',
   'Shkëputet dhe lidhet përsëri': 'Disconnects it; it connects again by itself', "S'lidhet më derisa ta zhbllokosh": "Can't connect until you unblock it",
   'Fshin gjithçka që KullaBox di për këtë pajisje': 'Erases everything KullaBox knows about this device',
   'Ta harrojë këtë pajisje? Fshihen bllokimi, adresa fikse dhe IP e mësuar; pajisja lidhet sërish si e re.': 'Forget this device? Its block, fixed address and learned IP are removed; it connects again as new.', 'Emri': 'Name', 'Prodhuesi': 'Vendor', 'Lidhja': 'Connection', 'Adresa IP': 'IP address', 'Rrjeti Wi-Fi': 'Wi-Fi network',

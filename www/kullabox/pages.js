@@ -493,6 +493,7 @@ async function pFirmware() {
       }, null);
       $('#fi').onclick = () => run(async () => {
         if (!$('#fk').checked && !keepOff) throw new Error('Fjalëkalimi i root kërkohet');
+        sessionStorageSet('kb_upd', '');
         const r = await K.plugin('upgrade', { keep: $('#fk').checked }); if (!r.result) throw new Error(r.error || 'Instalimi dështoi');
         $('#fo').textContent = 'Po instalohet… mos e fik pajisjen.';
         await sleep(90000);
@@ -553,7 +554,7 @@ async function render() {
   } catch (e) { m.innerHTML = `<div class="card"><p>S'u lexua: ${esc(e.message)}</p></div>`; }
 }
 window.showLogin = function () {
-  document.body.classList.remove('boot');
+  document.body.classList.remove('boot'); $('#updwrap').hidden = true; sessionStorageSet('kb_upd', '');
   $('#tabs').innerHTML = ''; $('#logout').hidden = true;
   $('#main').innerHTML = `<div class="card login"><h2>Hyrja</h2><div class="form" style="grid-template-columns:1fr"><label for="u">Përdoruesi</label><input id="u" value="root"><label for="pw">Fjalëkalimi</label><input id="pw" type="password"><button class="btn" id="go">Hyr</button><div class="err" id="lerr"></div></div></div>`;
   const doLogin = async () => { try { await K.login($('#u').value, $('#pw').value); await start(); } catch (e) { $('#lerr').textContent = e.message; } };
@@ -564,5 +565,25 @@ async function start() {
   try { const kb = await K.get('kullabox').catch(e => { if (/Seanca|Access/.test(e.message)) throw e; return {}; }); await K.call('system', 'board'); mode = (kb.main && kb.main.mode) || 'router'; } catch (e) { window.showLogin(); return; }
   $('#logout').hidden = false; $('#logout').onclick = async () => { try { await K.call('session', 'destroy', {}); } catch (e) { /* gone */ } K.logout(); };
   await render(); document.body.classList.remove('boot');
+  updateBanner();
+}
+// "New update available" at the top, once per login session; its button goes straight to the download
+async function updateBanner() {
+  let r = null;
+  try { r = JSON.parse(sessionStorageGet('kb_upd') || 'null'); } catch (e) { r = null; }
+  if (!r) { try { r = await K.plugin('updateCheck'); sessionStorageSet('kb_upd', JSON.stringify(r)); } catch (e) { return; } }
+  if (!r || r.error || !r.latest || r.latest === r.current) { $('#updwrap').hidden = true; return; }
+  $('#updbar').innerHTML = `<span class="upd-dot"></span><div class="upd-txt"><b>${esc(tr('Ka përditësim të ri'))}</b> <span>${esc(r.latest)}</span><small>${esc(tr('Versioni yt'))}: ${esc(r.current)}</small></div>
+    <button class="btn" id="updgo">${esc(tr('Përditëso tani'))}</button><button class="upd-x" id="updx" aria-label="${esc(tr('Mbyll'))}">×</button>`;
+  $('#updwrap').hidden = false;
+  $('#updx').onclick = () => { $('#updwrap').hidden = true; };
+  $('#updgo').onclick = async () => {
+    $('#updwrap').hidden = true; go('cilesimet', 'firmware');
+    for (let i = 0; i < 40 && !document.querySelector('#uc'); i++) await sleep(100);
+    const uc = document.querySelector('#uc'); if (!uc) return;
+    uc.click();
+    for (let i = 0; i < 120 && document.querySelector('#ud')?.hidden; i++) await sleep(250);
+    const ud = document.querySelector('#ud'); if (ud && !ud.hidden) ud.click();
+  };
 }
 start();
