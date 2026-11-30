@@ -239,6 +239,61 @@ const FEAT = {
     return card('Pajisjet e lidhura', `<div class="scroll"><table><tr><th>Emri</th><th>IP</th><th>MAC</th><th>Ndërfaqja</th></tr>${Object.entries(h).map(([m, x]) => `<tr><td>${esc(x.name || '–')}</td><td>${esc(x.ip || '')}</td><td>${esc(m)}</td><td>${esc(x.dev || '')}</td></tr>`).join('') || '<tr><td colspan="4" class="note">Asnjë pajisje.</td></tr>'}</table></div>`);
   },
   // ---------------- Diagnosis (Cudy: status of Internet, Wireless, Devices, Services, System) ----------------
+  // ---------------- Terminal: a root shell on the device, one command at a time ----------------
+  async terminal() {
+    window.__kbTerm = window.__kbTerm || { cwd: '/root', hist: [], log: '' };
+    const T = window.__kbTerm;
+    return { html: `<h2>Terminal</h2><div class="card term"><div class="term-out" id="tout"></div>
+      <div class="term-in"><span class="term-ps" id="tps"></span><input id="tin" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="help"></div></div>
+      <p class="note" style="margin-top:8px">${tr('Komandat ekzekutohen si root në pajisje, një nga një (30 s maksimum). Shkruaj help për të gjitha komandat. Programet interaktive (vi, top pa -n 1) nuk punojnë këtu. Shigjetat ↑↓ = historia, Tab = plotëso, Ctrl+L = pastro.')}</p>`,
+      bind: () => {
+        const out = $('#tout'), inp = $('#tin'), ps = () => { $('#tps').textContent = `root@KullaBox:${T.cwd}#`; };
+        let hi = T.hist.length, names = [];
+        const add = (html) => { T.log += html; out.innerHTML = T.log; out.scrollTop = out.scrollHeight; };
+        const escx = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+        if (!T.log) add(`<div class="term-dim">KullaBox Terminal · ${escx(tr('shkruaj help për komandat'))}</div>`); else { out.innerHTML = T.log; out.scrollTop = out.scrollHeight; }
+        ps(); inp.focus();
+        $('.term').onclick = e => { if (!window.getSelection().toString()) inp.focus(); };
+        const help = h => {
+          names = [...h.busybox, ...h.other];
+          const col = l => `<div class="term-cols">${l.map(x => `<span data-cmd="${escx(x)}">${escx(x)}</span>`).join('')}</div>`;
+          return `<div class="term-h">KullaBox (${tr('shkurtesa')}):</div>${col(['clear', 'help', 'kb-info', 'kb-clients', 'kb-wifi', 'kb-ports', 'kb-log'])}
+            <div class="term-h">${tr('Komandat e sistemit')} (${h.busybox.length}):</div>${col(h.busybox)}
+            <div class="term-h">${tr('Programet e tjera')} (${h.other.length}):</div>${col(h.other)}
+            <div class="term-dim">${escx(tr('Për ndihmë për një komandë: emri --help (p.sh. ip --help, uci --help)'))}</div>`;
+        };
+        const ALIAS = { 'kb-info': 'cat /etc/kullabox_version; uptime; free; df -h /overlay', 'kb-clients': 'for i in $(ubus list hostapd.*); do echo "== $i"; ubus call $i get_clients | grep -o \'"[0-9a-f:]\\{17\\}"\'; done',
+          'kb-wifi': 'iwinfo', 'kb-ports': 'for p in /sys/class/net/lan* /sys/class/net/wan; do echo "$(basename $p): $(cat $p/operstate) $(cat $p/speed 2>/dev/null) Mb/s"; done', 'kb-log': 'logread | tail -n 40' };
+        const runCmd = async (c) => {
+          add(`<div><span class="term-ps2">root@KullaBox:${escx(T.cwd)}#</span> ${escx(c)}</div>`);
+          if (c.trim()) { T.hist.push(c); if (T.hist.length > 200) T.hist.shift(); } hi = T.hist.length;
+          if (c.trim() === 'clear') { T.log = ''; out.innerHTML = ''; return; }
+          if (!c.trim()) return;
+          inp.disabled = true;
+          try {
+            const r = await K.plugin('term', { cmd: ALIAS[c.trim()] || c, cwd: T.cwd });
+            if (r.help) add(help(r.help)); else add(`<pre class="term-pre${r.code ? ' term-err' : ''}">${escx((r.output || '').replace(/\n+$/, ''))}</pre>`);
+            if (r.cwd) T.cwd = r.cwd;
+          } catch (e) { add(`<pre class="term-pre term-err">${escx(e.message)}</pre>`); }
+          inp.disabled = false; ps(); inp.focus();
+          out.querySelectorAll('[data-cmd]').forEach(s => s.onclick = () => { inp.value = s.dataset.cmd + ' '; inp.focus(); });
+        };
+        inp.onkeydown = async e => {
+          if (e.key === 'Enter') { const c = inp.value; inp.value = ''; await runCmd(c); }
+          else if (e.key === 'ArrowUp') { if (hi > 0) inp.value = T.hist[--hi]; e.preventDefault(); }
+          else if (e.key === 'ArrowDown') { hi = Math.min(T.hist.length, hi + 1); inp.value = T.hist[hi] || ''; e.preventDefault(); }
+          else if (e.key === 'l' && e.ctrlKey) { T.log = ''; out.innerHTML = ''; e.preventDefault(); }
+          else if (e.key === 'Tab') {
+            e.preventDefault();
+            if (!names.length) { try { const r = await K.plugin('term', { cmd: 'help', cwd: T.cwd }); names = [...r.help.busybox, ...r.help.other, ...Object.keys(ALIAS)]; } catch (x) { return; } }
+            const w = inp.value; if (w.includes(' ')) return;
+            const m = names.filter(n => n.startsWith(w));
+            if (m.length === 1) inp.value = m[0] + ' ';
+            else if (m.length > 1) add(`<div class="term-cols">${m.map(x => `<span>${escx(x)}</span>`).join('')}</div>`);
+          }
+        };
+      } };
+  },
   async diagnosis() {
     const [ifs, wl, h] = await Promise.all([K.call('network.interface', 'dump'), K.get('wireless'), K.plugin('hosts').catch(() => ({}))]);
     const wan = (ifs.interface || []).find(i => i.interface === 'wan'), lan = (ifs.interface || []).find(i => i.interface === 'lan');
@@ -503,7 +558,7 @@ async function domainsApply() {
   window.GROUP_OF = Object.fromEntries(Object.entries(GROUPS).flatMap(([g, [, items]]) => items.map(x => [x[0], g])));
   GEN.splice(0, GEN.length, ['wanmode', 'Mënyra e WAN', 'wan', ['router']], ['wisp', 'WISP', 'scan', ['wisp']], ['uplink', 'Rrjeti burim', 'scan', ['ext', 'client']], ['wifigrp', 'Wi-Fi', 'wifi', ALL],
     ['vpngrp', 'VPN', 'vpn', RT], ['devices', 'Pajisjet', 'dev', ALL], ['parental', 'Kontrolli prindëror', 'guest', ['router']], ['portal', 'Captive Portal', 'portal', RT], ['firmware', 'Firmware', 'fwup', ALL]);
-  DIAG.splice(0, DIAG.length, ['diagnosis', 'Diagnoza', 'diag'], ['ping', 'Ping', 'check'], ['traceroute', 'Traceroute', 'route'], ['nslookup', 'Nslookup', 'dns'], ['syslog', 'Regjistri i sistemit', 'log']);
+  DIAG.splice(0, DIAG.length, ['diagnosis', 'Diagnoza', 'diag'], ['ping', 'Ping', 'check'], ['traceroute', 'Traceroute', 'route'], ['nslookup', 'Nslookup', 'dns'], ['syslog', 'Regjistri i sistemit', 'log'], ['terminal', 'Terminal', 'term']);
   [...GEN, ...Object.values(ADV).flat(), ...DIAG, ...Object.values(GROUPS).flatMap(g => g[1])].forEach(x => { TITLE[x[0]] = x[1]; });
   ['trig', 'tr069'].forEach(k => { const t = [...GEN, ...Object.values(ADV).flat()].find(x => x[0] === k); if (t) t[5] = 'no'; });
   const base = pageFor;

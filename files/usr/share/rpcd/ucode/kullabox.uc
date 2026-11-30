@@ -236,6 +236,27 @@ const methods = {
 		args: { name: '' },
 		call: function(req) { return { rules: match(req.args.name, /^(ttl|qos)$/) ? (readfile('/etc/nftables.d/50-kullabox-' + req.args.name + '.nft') || '') : '' }; }
 	},
+	// Terminal: runs one command line as root in cwd (30 s at most), returns its output and the new cwd
+	term: {
+		args: { cmd: '', cwd: '' },
+		call: function(req) {
+			const q = s => "'" + replace(s, "'", "'\\''") + "'";
+			const cmd = req.args.cmd || '', cwd = req.args.cwd || '/root';
+			if (trim(cmd) == 'help') {
+				const ap = sort(filter(split(trim(sh('busybox --list').output), '\n'), x => length(x)));
+				const ex = sort(filter(split(trim(sh('ls /usr/sbin /usr/bin /sbin /bin 2>/dev/null | grep -v ":$" | sort -u').output), '\n'), x => length(x) && index(ap, x) < 0));
+				return { output: '', help: { busybox: ap, other: ex }, cwd: cwd };
+			}
+			writefile('/tmp/.kbterm.sh', `cd ${q(cwd)} 2>/dev/null || cd /root\n${cmd}\necho\necho "__KBCWD=$(pwd)"\n`);
+			const r = sh('timeout 30 sh /tmp/.kbterm.sh </dev/null 2>&1');
+			unlink('/tmp/.kbterm.sh');
+			let out = r.output || '', nc = cwd;
+			const m = match(out, /\n?__KBCWD=([^\n]*)\n?$/);
+			if (m) { nc = m[1]; out = substr(out, 0, length(out) - length(m[0])); }
+			if (r.code == 143 || r.code == 124) out += '\n[stopped after 30 s]';
+			return { output: out, cwd: nc, code: r.code };
+		}
+	},
 	// the LEDs: all on (their normal triggers) or all off
 	ledSet: {
 		args: { on: true },

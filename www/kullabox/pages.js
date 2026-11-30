@@ -574,6 +574,7 @@ async function start() {
   $('#logout').hidden = false; $('#logout').onclick = async () => { try { await K.call('session', 'destroy', {}); } catch (e) { /* gone */ } K.logout(); };
   await render(); document.body.classList.remove('boot');
   updateBanner();
+  if (location.hash === '#terminal') go('diag', 'terminal');
 }
 // "New update available" at the top, once per login session; its button goes straight to the download
 async function updateBanner() {

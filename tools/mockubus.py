@@ -175,6 +175,11 @@ def call(sid, obj, method, p):
             return [0, {"result": 8 <= len(p.get("password", "")) <= 64}]
         if method == "firmwareCheck":
             return [0, {"valid": True, "size": 11010326, "output": ""}]
+        if method == "term":
+            c = (p.get("cmd") or "").strip()
+            if c == "help":
+                return [0, {"output": "", "cwd": "/root", "help": {"busybox": ["ash", "cat", "df", "free", "ifconfig", "ip", "logread", "ls", "ping", "ps", "reboot", "top", "uptime"], "other": ["fw4", "iwinfo", "nft", "opkg", "uci", "ubus", "wifi"]}}]
+            return [0, {"output": "(simulation) $ " + c + "\nroot  0.12 0.08 0.05", "cwd": "/tmp" if c.startswith("cd") else (p.get("cwd") or "/root"), "code": 0}]
         if method == "forget":
             return [0, {"result": True, "removed": 1}]
         if method == "seenDiag":
