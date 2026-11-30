@@ -175,6 +175,8 @@ def call(sid, obj, method, p):
             return [0, {"result": 8 <= len(p.get("password", "")) <= 64}]
         if method == "firmwareCheck":
             return [0, {"valid": True, "size": 11010326, "output": ""}]
+        if method == "forget":
+            return [0, {"result": True, "removed": 1}]
         if method == "seenDiag":
             return [0, {"load": "already loaded", "entries": 0}]
         if method == "health":

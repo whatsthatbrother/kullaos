@@ -320,7 +320,7 @@ const FEAT = {
         <td class="cl-up"><span class="cl-arrow upa">↑</span> <span>–</span></td>
         <td class="cl-use">${c.bytes ? mb((c.bytes.tx || 0) + (c.bytes.rx || 0)) : '–'}</td>
         <td class="cl-time">${c.connected_time ? dur(c.connected_time) : '–'}</td>
-        <td><div class="cl-act"><button class="btn ghost sm" data-kick="${r.dev}|${r.mac}" title="Shkëpute">Shkëpute</button><button class="btn ghost sm danger" data-block="${r.mac}" title="Blloko">Blloko</button></div></td></tr>`; }).join('')
+        <td><div class="cl-act"><button class="btn ghost sm" data-kick="${r.dev}|${r.mac}" title="${esc(tr('Shkëputet dhe lidhet përsëri'))}">Rilidhe</button><button class="btn ghost sm danger" data-block="${r.mac}" title="${esc(tr("S'lidhet më derisa ta zhbllokosh"))}">Blloko</button><button class="btn ghost sm" data-forget="${r.dev}|${r.mac}" title="${esc(tr('Fshin gjithçka që KullaBox di për këtë pajisje'))}">Harroje</button></div></td></tr>`; }).join('')
       : '<tr><td colspan="11" class="note">Asnjë klient Wi-Fi i lidhur.</td></tr>'}</tbody></table></div>
       <p class="note" style="margin-top:8px">Shkarkimi dhe ngarkimi tregojnë shpejtësinë e tanishme dhe rifreskohen çdo 5 sekonda.</p>
       ${rows.length && rows.every(r => !(hosts[r.mac] || {}).ip) ? `<details style="margin-top:12px"><summary class="note">IP-të s'shihen ende: diagnoza</summary><pre>${esc(Object.entries(seen).map(([k, v]) => `${k}: ${v}`).join('\n'))}</pre></details>` : ''}
@@ -337,6 +337,26 @@ const FEAT = {
         };
         document.querySelectorAll('[data-kick]').forEach(b => b.onclick = () => run(async () => { const [d, m] = b.dataset.kick.split('|'); await K.call(`hostapd.${d}`, 'del_client', { addr: m, reason: 5, deauth: true, ban_time: 0 }); }, 'Klienti u shkëput (mund të lidhet përsëri)'));
         document.querySelectorAll('[data-block]').forEach(b => b.onclick = () => run(async () => { await setBlock(b.dataset.block, true); for (const d of devs) await K.call(`hostapd.${d}`, 'del_client', { addr: b.dataset.block, reason: 5, deauth: true, ban_time: 0 }).catch(() => {}); }, 'Pajisja u bllokua'));
+        // Forget: everything KullaBox keeps about the device (block list, fixed address, learned IP, speed history), then a reconnect
+        document.querySelectorAll('[data-forget]').forEach(b => b.onclick = () => {
+          const [d, m] = b.dataset.forget.split('|');
+          if (!confirm(tr('Ta harrojë këtë pajisje? Fshihen bllokimi, adresa fikse dhe IP e mësuar; pajisja lidhet sërish si e re.'))) return;
+          run(async () => {
+            const w = await K.get('wireless'); let ch = false;
+            for (const s of Object.keys(w).filter(k => w[k]['.type'] === 'wifi-iface')) {
+              const l = asList(w[s].maclist); if (!l.includes(m)) continue;
+              const n = l.filter(x => x !== m); ch = true;
+              await K.set('wireless', s, n.length ? { maclist: n } : { macfilter: 'disable', maclist: [] });
+            }
+            const dh = await K.get('dhcp');
+            for (const [k, v] of Object.entries(dh)) if (v['.type'] === 'host' && asList(v.mac).map(x => x.toLowerCase()).includes(m)) { await K.del('dhcp', k); ch = true; }
+            if (ch) await K.apply();
+            await K.plugin('forget', { mac: m }).catch(() => {});
+            delete (window.__kbRates || {})[m];
+            await K.call(`hostapd.${d}`, 'del_client', { addr: m, reason: 5, deauth: true, ban_time: 0 }).catch(() => {});
+            await sleep(800); render();
+          }, 'Pajisja u harrua');
+        });
         document.querySelectorAll('[data-unblock]').forEach(b => b.onclick = () => run(() => setBlock(b.dataset.unblock, false), 'Pajisja u zhbllokua'));
         $('#badd').onclick = () => run(async () => { const m = $('#bm').value.trim().toLowerCase(); if (!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(m)) throw new Error('MAC e pavlefshme'); await setBlock(m, true); }, 'Pajisja u bllokua');
         $('#cref').onclick = () => render();

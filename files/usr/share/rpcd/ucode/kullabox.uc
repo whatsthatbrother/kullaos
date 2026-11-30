@@ -73,6 +73,20 @@ const methods = {
 			};
 		}
 	},
+	// Forget a device: drop the IPs learned for its MAC from the bridge table
+	forget: {
+		args: { mac: '' },
+		call: function(req) {
+			const m = lc(req.args.mac || '');
+			if (!match(m, /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/)) return { result: false, error: 'bad mac' };
+			let n = 0;
+			for (let l in split(sh('nft list set bridge kb_seen seen 2>/dev/null').output, ',')) {
+				const x = match(l, /([0-9a-f]{2}(:[0-9a-f]{2}){5}) \. ([0-9.]+)/);
+				if (x && lc(x[1]) == m) { sh(`nft delete element bridge kb_seen seen '{ ${m} . ${x[3]} }' 2>/dev/null`); n++; }
+			}
+			return { result: true, removed: n };
+		}
+	},
 	hosts: {
 		call: function() {
 			const out = {};
