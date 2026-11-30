@@ -123,9 +123,10 @@ pre{font:12.5px/1.5 var(--f-mono);background:rgba(255,255,255,.65);border:1px so
 .cl-act{display:flex;gap:6px}.btn.sm{padding:5px 10px;font-size:12px}.btn.danger{color:#c53030}
 .cl-count{vertical-align:middle;font-size:12px;margin-left:6px}
 #updwrap{margin:10px 0 0}
-.updbar{display:flex;align-items:center;gap:14px;padding:12px 16px;border-radius:18px;background:linear-gradient(135deg,rgba(255,138,61,.18),rgba(240,68,46,.12));border:1.5px solid rgba(255,138,61,.6);box-shadow:0 10px 26px rgba(240,120,30,.18)}
-.upd-dot{width:10px;height:10px;border-radius:50%;background:#f0442e;box-shadow:0 0 0 4px rgba(240,68,46,.2);flex:none;animation:updp 1.6s ease-in-out infinite}
-@keyframes updp{50%{box-shadow:0 0 0 8px rgba(240,68,46,.05)}}
+.updbar{display:flex;align-items:center;gap:14px;padding:12px 16px;border-radius:18px;background:linear-gradient(135deg,rgba(47,191,113,.22),rgba(255,138,61,.14));border:1.5px solid rgba(47,191,113,.7);box-shadow:0 10px 26px rgba(31,157,85,.2)}
+.updbar .upd-txt span{color:#1f9d55}.updbar #updgo{background:linear-gradient(135deg,#34c77b,#1f9d55);border-color:transparent;color:#fff}
+.upd-dot{width:10px;height:10px;border-radius:50%;background:#1f9d55;box-shadow:0 0 0 4px rgba(47,191,113,.25);flex:none;animation:updp 1.6s ease-in-out infinite}
+@keyframes updp{50%{box-shadow:0 0 0 8px rgba(47,191,113,.06)}}
 .upd-txt{flex:1;min-width:0}.upd-txt span{font-weight:600;color:var(--brand-strong)}.upd-txt small{display:block;color:var(--muted);font-size:12px}
 .upd-x{border:0;background:none;font-size:20px;line-height:1;color:var(--muted);cursor:pointer;padding:4px 6px}
 #logout{background:linear-gradient(135deg,#ff8a3d,#f0442e);color:#fff;border:0;box-shadow:0 6px 16px rgba(240,68,46,.28)}

@@ -50,7 +50,8 @@ const FORMS = {
   admin: () => [
     { l: 'Vetëm HTTPS', p: 'uhttpd.main.redirect_https', t: 'bool', def: '0' }],
 };
-function wifiFields(r, b) {
+const SHARED = ['disabled', 'ssid', 'encryption', 'key', 'hidden', 'isolate', 'ieee80211r'];
+function wifiFields(r, b, smart) {
   const ch = b === '2.4G' ? [['auto', 'Automatik'], '1', '6', '11'] : [['auto', 'Automatik'], '36', '40', '44', '48', '149', '153', '157', '161'];
   const hm = b === '2.4G' ? [['HE20', '802.11ax · 20 MHz'], ['HE40', '802.11ax · 40 MHz'], ['HT20', '802.11n · 20 MHz'], ['HT40', '802.11n · 40 MHz']]
     : [['HE80', '802.11ax · 80 MHz'], ['HE160', '802.11ax · 160 MHz'], ['HE40', '802.11ax · 40 MHz'], ['HE20', '802.11ax · 20 MHz'], ['VHT80', '802.11ac · 80 MHz'], ['VHT40', '802.11ac · 40 MHz'], ['HT40', '802.11n · 40 MHz']];
@@ -67,7 +68,8 @@ function wifiFields(r, b) {
     { l: 'Klientë maksimum', p: `wireless.default_radio${r}.maxassoc`, t: 'num' },
     { l: 'Rrjet i fshehur', p: `wireless.default_radio${r}.hidden`, t: 'bool', def: '0' },
     { l: 'Ndaj klientët', p: `wireless.default_radio${r}.isolate`, t: 'bool', def: '0' },
-    { l: '802.11r (roaming i shpejtë)', p: `wireless.default_radio${r}.ieee80211r`, t: 'bool', def: '0' }];
+    { l: '802.11r (roaming i shpejtë)', p: `wireless.default_radio${r}.ieee80211r`, t: 'bool', def: '0' }]
+    .filter(f => !(smart && r === 1 && f.p.startsWith('wireless.default_radio') && SHARED.includes(f.p.split('.').pop())));
 }
 const LISTS = {
   fwd: { config: 'firewall', type: 'redirect', title: 'rregull', filter: r => r.target !== 'SNAT' && r.name !== 'KullaBox-DMZ',
@@ -220,19 +222,25 @@ async function pForm(key, fields, opts = {}) {
   return { html: `<h2>${TITLE[key] || key}</h2><div class="card">${f.html}</div>`, bind: () => { $('#save').onclick = () => run(() => f.save(), opts.risky ? 'U zbatua dhe u konfirmua' : 'U ruajt dhe u zbatua'); } };
 }
 async function pWireless() {
-  const a = await uciForm(wifiFields(0, '2.4G')), b = await uciForm(wifiFields(1, '5G'), { prefix: 'g', saveId: 'save2' });
   const kb = await K.get('kullabox').catch(() => ({})); const smart = (kb.wifi || {}).smart === '1';
+  const a = await uciForm(wifiFields(0, '2.4G', smart)), b = await uciForm(wifiFields(1, '5G', smart), { prefix: 'g', saveId: 'save2' });
   return { html: `<h2>Wi-Fi</h2><div class="card" style="margin-bottom:14px"><div class="form"><label>Smart Connect</label><div><label class="row" style="gap:8px"><input id="sc" type="checkbox" ${smart ? 'checked' : ''}> <span>${smart ? 'Ndezur' : 'Fikur'}</span></label><div class="note">Një emër dhe një fjalëkalim për të dy brezat; pajisjet zgjedhin vetë brezin (802.11k/v). Emri dhe fjalëkalimi merren nga 2.4G.</div></div><span></span><div><button class="btn" id="scs">Zbato</button></div></div></div>
-    <div class="grid"><div class="card"><h4>Wi-Fi 2.4G</h4>${a.html}</div><div class="card"><h4>Wi-Fi 5G</h4>${b.html}</div></div>`,
+    <div class="grid"><div class="card"><h4>${smart ? 'Rrjeti Wi-Fi (2.4G + 5G) · radio 2.4G' : 'Wi-Fi 2.4G'}</h4>${a.html}</div><div class="card"><h4>${smart ? 'Radio 5G' : 'Wi-Fi 5G'}</h4>${smart ? '<p class="note">Smart Connect është ndezur: emri, fjalëkalimi dhe cilësimet e rrjetit merren nga 2.4G. Këtu ndryshon vetëm radioja 5G.</p>' : ''}${b.html}</div></div>`,
     bind: () => {
       $('#scs').onclick = () => run(async () => {
         const on = $('#sc').checked, w = await K.get('wireless'), s0 = w.default_radio0 || {};
         if (kb.wifi) await K.set('kullabox', 'wifi', { smart: on ? '1' : '0' }); else await K.add('kullabox', 'kullabox', { smart: on ? '1' : '0' }, 'wifi');
         for (const s of ['default_radio0', 'default_radio1']) await K.set('wireless', s, { ieee80211k: on ? '1' : '0', bss_transition: on ? '1' : '0' });
         if (on) await K.set('wireless', 'default_radio1', { ssid: s0.ssid, encryption: s0.encryption, key: s0.key || '' });
-        await K.apply();
+        if (on) await K.set('wireless', 'default_radio1', Object.fromEntries(SHARED.map(k => [k, s0[k] || (k === 'key' ? '' : '0')])));
+        await K.apply(); setTimeout(render, 600);
       }, 'Smart Connect u zbatua');
-      $('#save').onclick = () => run(() => a.save(), 'Wi-Fi 2.4G u ruajt');
+      $('#sc').onchange = () => { $('#sc').nextElementSibling.textContent = tr($('#sc').checked ? 'Ndezur' : 'Fikur'); };
+      // with Smart Connect the 5G network follows the 2.4G one
+      $('#save').onclick = () => run(async () => {
+        await a.save();
+        if (smart) { const w = await K.get('wireless'), s0 = w.default_radio0 || {}; await K.set('wireless', 'default_radio1', Object.fromEntries(SHARED.map(k => [k, s0[k] || (k === 'key' ? '' : '0')]))); await K.apply(); }
+      }, smart ? 'Wi-Fi u ruajt për të dy brezat' : 'Wi-Fi 2.4G u ruajt');
       $('#save2').onclick = () => run(() => b.save(), 'Wi-Fi 5G u ruajt');
     } };
 }
@@ -448,7 +456,7 @@ async function pFirmware() {
     <h3>Nga skedari</h3><div class="row"><input id="ff" type="file" accept=".bin"></div>
     <div class="row" style="margin-top:10px"><button class="btn ghost" id="fc">Ngarko dhe kontrollo</button><button class="btn" id="fi" disabled>Instalo</button></div>
     <pre id="fo" hidden></pre><p class="note">Mos e fik pajisjen gjatë instalimit (3–4 minuta); pastaj kjo faqe lidhet vetë.</p></div>
-    <div class="card"><h3 style="margin-top:0">Ndryshimet · Versioni aktual</h3><div id="cl"><p class="note">Duke lexuar…</p></div></div>`,
+    <div class="card"><h3 style="margin-top:0">${tr('Ndryshimet')} · ${tr('Versioni aktual')}</h3><div id="cl"><p class="note">Duke lexuar…</p></div></div>`,
     bind: () => {
       let keepOff = false;
       $('#fk').onchange = () => { if (!$('#fk').checked && !keepOff) { $('#fk').checked = true; $('#fkp').hidden = false; $('#fkpw').focus(); } else if ($('#fk').checked) keepOff = false; };
