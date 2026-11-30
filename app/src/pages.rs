@@ -62,7 +62,7 @@ pub fn title(key: &str) -> &'static str { find(&tree(), key).map(|x| x.0).unwrap
 pub fn size(key: &str) -> [f32; 2] {
     match key {
         "status" => [900.0, 640.0], "terminal" => [800.0, 460.0], "clients" => [980.0, 420.0], "wireless" => [960.0, 640.0],
-        "syslog" => [900.0, 460.0], "devices" | "fwd" | "route" | "bind" | "macf" | "ipf" | "wol" => [760.0, 440.0], "vpn" | "vpnsrv" => [1000.0, 680.0], "vpn2" => [940.0, 460.0], "ssids" | "guest" => [700.0, 600.0], "ipsec" | "zerotier" | "wsch" => [620.0, 460.0],
+        "syslog" => [900.0, 460.0], "devices" | "fwd" | "route" | "bind" | "macf" | "ipf" | "wol" => [760.0, 440.0], "vlan" => [940.0, 560.0], "ipv6" | "qos" => [680.0, 560.0], "vpn" | "vpnsrv" => [1000.0, 680.0], "vpn2" => [940.0, 460.0], "ssids" | "guest" => [700.0, 600.0], "ipsec" | "zerotier" | "wsch" => [620.0, 460.0],
         "firmware" => [640.0, 460.0], "wanmode" | "ddns" | "dhcp" => [620.0, 520.0], _ => [560.0, 360.0],
     }
 }
@@ -131,6 +131,15 @@ pub fn page(app: &mut App, ui: &mut egui::Ui, w: &mut Win) {
         "reset" => reboot(app, ui, w, true),
         "ping" | "traceroute" | "nslookup" => tool(app, ui, w),
         "syslog" => text_page(app, ui, "syslog", "logread | tail -n 500"),
+        "vlan" => crate::net::vlan(app, ui, w),
+        "lanwan" => crate::net::lanwan(app, ui, w),
+        "lan" => crate::net::lan(app, ui, w),
+        "ipv6" => crate::net::ipv6(app, ui, w),
+        "igmp" => crate::net::igmp(app, ui, w),
+        "iptv" => crate::net::iptv(app, ui, w),
+        "qos" => crate::net::qos(app, ui, w),
+        "online" => crate::net::online(app, ui, w),
+        "ttl" => crate::net::ttl(app, ui, w),
         "guest" => crate::more::guest(app, ui, w),
         "ssids" => crate::more::ssids(app, ui, w),
         "wsch" => crate::more::wsch(app, ui, w),

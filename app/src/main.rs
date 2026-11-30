@@ -5,6 +5,7 @@
 #![windows_subsystem = "windows"]
 mod api;
 mod more;
+mod net;
 mod pages;
 mod ui;
 
