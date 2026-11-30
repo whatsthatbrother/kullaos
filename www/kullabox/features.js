@@ -1,7 +1,7 @@
 // KullaBox: the rest of Cudy's factory pages, each wired to OpenWrt (uci, firewall, cron, nftables) through the
 // kullabox plugin. Loaded after pages.js: it fills the menus in Cudy's order and adds its pages to pageFor.
 'use strict';
-const NOPKG = 'Kjo veçori s\'është ende në KullaBox (kërkon një paketë që s\'është në imazh).';
+const NOPKG = 'Kjo veçori s\'është ende në KullaOS (kërkon një paketë që s\'është në imazh).';
 const DAYS = [['mon', 'Hën'], ['tue', 'Mar'], ['wed', 'Mër'], ['thu', 'Enj'], ['fri', 'Pre'], ['sat', 'Sht'], ['sun', 'Die']];
 const DOW = { mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6, sun: 0 };
 const hhmm = v => /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? '' : 'ora duhet HH:MM';
@@ -203,8 +203,8 @@ const FEAT = {
   async admin() {
     const [uh, fw] = await Promise.all([K.get('uhttpd'), K.get('firewall')]); const r = byType(fw, 'rule').find(x => x.name === 'KB-Remote-Admin');
     return { html: `<h2>Administrimi</h2><div class="card">${form([field('Vetëm HTTPS', cb('ah', (uh.main || {}).redirect_https === '1')),
-      field('Menaxherët lokalë', `<textarea id="am" rows="3" style="max-width:360px" placeholder="bosh = të gjitha pajisjet">${esc(byType(fw, 'rule').filter(x => x.name === 'KB-Admin-MAC').map(x => x.src_mac).join('\n'))}</textarea>`, 'Vetëm këto MAC (një për rresht) hapin KullaBox-in dhe SSH-në. Shto patjetër MAC-un e kësaj pajisjeje.'),
-      field('Qasja nga interneti', cb('ar', r && r.enabled !== '0'), 'Lejon hapjen e KullaBox-it nga jashtë (HTTPS). Mbaje fikur nëse s\'të duhet.'), field('Porta e jashtme', inp('ap', r ? r.src_dport : '8443', '', 'number')), field('Vetëm nga IP', inp('ai', r ? r.src_ip || '' : '', 'bosh = nga kudo'))])}</div>`,
+      field('Menaxherët lokalë', `<textarea id="am" rows="3" style="max-width:360px" placeholder="bosh = të gjitha pajisjet">${esc(byType(fw, 'rule').filter(x => x.name === 'KB-Admin-MAC').map(x => x.src_mac).join('\n'))}</textarea>`, 'Vetëm këto MAC (një për rresht) hapin KullaOS-in dhe SSH-në. Shto patjetër MAC-un e kësaj pajisjeje.'),
+      field('Qasja nga interneti', cb('ar', r && r.enabled !== '0'), 'Lejon hapjen e KullaOS-it nga jashtë (HTTPS). Mbaje fikur nëse s\'të duhet.'), field('Porta e jashtme', inp('ap', r ? r.src_dport : '8443', '', 'number')), field('Vetëm nga IP', inp('ai', r ? r.src_ip || '' : '', 'bosh = nga kudo'))])}</div>`,
       bind: () => { $('#save').onclick = () => run(async () => {
         await K.set('uhttpd', 'main', { redirect_https: $('#ah').checked ? '1' : '0' });
         const on = $('#ar').checked, p = +$('#ap').value, ip = $('#ai').value.trim(); if (!(p >= 1024 && p <= 65535)) throw new Error('Porta 1024–65535'); if (ip && ip4(ip)) throw new Error(ip4(ip));
@@ -320,7 +320,7 @@ const FEAT = {
         <td class="cl-up"><span class="cl-arrow upa">↑</span> <span>–</span></td>
         <td class="cl-use">${c.bytes ? mb((c.bytes.tx || 0) + (c.bytes.rx || 0)) : '–'}</td>
         <td class="cl-time">${c.connected_time ? dur(c.connected_time) : '–'}</td>
-        <td><div class="cl-act"><button class="btn ghost sm" data-kick="${r.dev}|${r.mac}" title="${esc(tr('Shkëputet dhe lidhet përsëri'))}">Rilidhe</button><button class="btn ghost sm danger" data-block="${r.mac}" title="${esc(tr("S'lidhet më derisa ta zhbllokosh"))}">Blloko</button><button class="btn ghost sm" data-forget="${r.dev}|${r.mac}" title="${esc(tr('Fshin gjithçka që KullaBox di për këtë pajisje'))}">Harroje</button></div></td></tr>`; }).join('')
+        <td><div class="cl-act"><button class="btn ghost sm" data-kick="${r.dev}|${r.mac}" title="${esc(tr('Shkëputet dhe lidhet përsëri'))}">Rilidhe</button><button class="btn ghost sm danger" data-block="${r.mac}" title="${esc(tr("S'lidhet më derisa ta zhbllokosh"))}">Blloko</button><button class="btn ghost sm" data-forget="${r.dev}|${r.mac}" title="${esc(tr('Fshin gjithçka që KullaOS di për këtë pajisje'))}">Harroje</button></div></td></tr>`; }).join('')
       : '<tr><td colspan="11" class="note">Asnjë klient Wi-Fi i lidhur.</td></tr>'}</tbody></table></div>
       <p class="note" style="margin-top:8px">Shkarkimi dhe ngarkimi tregojnë shpejtësinë e tanishme dhe rifreskohen çdo 5 sekonda.</p>
       ${rows.length && rows.every(r => !(hosts[r.mac] || {}).ip) ? `<details style="margin-top:12px"><summary class="note">IP-të s'shihen ende: diagnoza</summary><pre>${esc(Object.entries(seen).map(([k, v]) => `${k}: ${v}`).join('\n'))}</pre></details>` : ''}
@@ -456,7 +456,7 @@ const FEAT = {
     return { html: `<h2>Captive Portal</h2><div class="card">${form([field('Ndezur', cb('con', s0 && s0.enabled === '1')), field('Titulli i faqes', inp('ctt', (s0 && s0.gatewayname) || 'Mirë se vini')), field('Koha e seancës (minuta)', inp('cto', (s0 && s0.sessiontimeout) || '1440', '', 'number'))])}
       <p class="note">Vlen për rrjetin e mysafirëve: mysafirët shohin së pari faqen dhe shtypin „Vazhdo". Ndize së pari rrjetin e mysafirëve.</p></div>`,
       bind: () => { $('#save').onclick = () => run(async () => {
-        const v = { enabled: $('#con').checked ? '1' : '0', gatewayinterface: 'br-guest', gatewayname: $('#ctt').value.trim() || 'KullaBox', login_option_enabled: '1', sessiontimeout: String(Math.max(1, +$('#cto').value || 1440)) };
+        const v = { enabled: $('#con').checked ? '1' : '0', gatewayinterface: 'br-guest', gatewayname: $('#ctt').value.trim() || 'KullaOS', login_option_enabled: '1', sessiontimeout: String(Math.max(1, +$('#cto').value || 1440)) };
         if (s0) await K.set('opennds', s0['.name'], v); else await K.add('opennds', 'opennds', v, 'setup');
         await K.apply();
       }, 'Captive Portal u ruajt'); } };
@@ -473,7 +473,7 @@ const FEAT = {
 async function downloadReport() {
   try {
     const [b, i, log] = await Promise.all([K.call('system', 'board'), K.call('system', 'info'), exec('/sbin/logread', ['-l', '500'])]);
-    const txt = `KullaBox - raporti\n${new Date().toString()}\n\nDiagnoza: ${JSON.stringify(window._diag || {})}\nPajisja: ${b.model || ''} · ${(await K.plugin('about').catch(() => ({}))).version || 'KullaBox'}\nNdezur prej: ${i.uptime} s\n\nRegjistri:\n${log}`;
+    const txt = `KullaOS - raporti\n${new Date().toString()}\n\nDiagnoza: ${JSON.stringify(window._diag || {})}\nPajisja: ${b.model || ''} · ${(await K.plugin('about').catch(() => ({}))).version || 'KullaOS'}\nNdezur prej: ${i.uptime} s\n\nRegjistri:\n${log}`;
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'text/plain' })); a.download = `kullabox-raporti-${new Date().toISOString().slice(0, 10)}.txt`; a.click();
   } catch (e) { toast(e.message); }
 }

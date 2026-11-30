@@ -22,6 +22,7 @@ use Node::{Group, Leaf};
 
 fn tree() -> Vec<Node> {
     vec![
+        Leaf("home", "Overview", ALL),
         Leaf("status", "System Status", ALL),
         Leaf("mode", "Quick Setup", ALL),
         Group("General Settings", "⚙", vec![
@@ -61,23 +62,75 @@ fn find(n: &[Node], key: &str) -> Option<(&'static str, &'static [&'static str])
 pub fn title(key: &str) -> &'static str { find(&tree(), key).map(|x| x.0).unwrap_or("Page") }
 pub fn size(key: &str) -> [f32; 2] {
     match key {
-        "status" => [900.0, 640.0], "terminal" => [800.0, 460.0], "clients" => [980.0, 420.0], "wireless" => [960.0, 640.0],
+        "home" => [1080.0, 700.0], "status" => [900.0, 640.0], "terminal" => [800.0, 460.0], "clients" => [980.0, 420.0], "wireless" => [960.0, 640.0],
         "syslog" => [900.0, 460.0], "devices" | "fwd" | "route" | "bind" | "macf" | "ipf" | "wol" => [760.0, 440.0], "mode" => [1000.0, 420.0], "wisp" | "uplink" => [820.0, 520.0], "parental" => [1000.0, 560.0], "backup" => [760.0, 360.0], "domf" => [600.0, 480.0], "vlan" => [940.0, 560.0], "ipv6" | "qos" => [680.0, 560.0], "vpn" | "vpnsrv" => [1000.0, 680.0], "vpn2" => [940.0, 460.0], "ssids" | "guest" => [700.0, 600.0], "ipsec" | "zerotier" | "wsch" => [620.0, 460.0],
         "firmware" => [640.0, 460.0], "wanmode" | "ddns" | "dhcp" => [620.0, 520.0], _ => [560.0, 360.0],
     }
 }
 fn icon(key: &str) -> &'static str {
     match key {
-        "status" => "🏠", "mode" => "✨", "terminal" => "⌨", "wireless" | "wps" => "📶", "clients" | "devices" => "💻", "firmware" => "☁", "reboot" => "⟳",
+        "home" => "🏠", "status" => "📊", "mode" => "✨", "terminal" => "⌨", "wireless" | "wps" => "📶", "clients" | "devices" => "💻", "firmware" => "☁", "reboot" => "⟳",
         "ping" | "traceroute" | "nslookup" | "diagnosis" => "🔍", "syslog" => "📄", "led" => "💡", "time" | "treboot" | "wsch" => "🕒", _ => "•",
     }
 }
 
+fn favs_file() -> std::path::PathBuf { api::data_dir().join("favorites.txt") }
+pub fn load_favs() -> Vec<String> {
+    std::fs::read_to_string(favs_file()).map(|t| t.lines().filter(|l| !l.trim().is_empty()).map(str::to_string).collect())
+        .unwrap_or_else(|_| vec!["wireless".into(), "clients".into(), "firmware".into()])
+}
+fn save_favs(f: &[String]) { let _ = std::fs::write(favs_file(), f.join("
+")); }
+fn leaves(n: &[Node], out: &mut Vec<(&'static str, &'static str)>) {
+    for x in n { match x { Leaf(k, t, _) => { if !out.iter().any(|o| o.0 == *k) { out.push((k, t)); } } Group(_, _, c) => leaves(c, out) } }
+}
+fn section(ui: &mut egui::Ui, t: &str) { ui.add_space(8.0); ui.label(RichText::new(t).size(11.0).strong().color(MUTED)); ui.add_space(2.0); }
+/// one menu entry: click opens, right-click pins / unpins it in Favorites
+fn entry(app: &mut App, ui: &mut egui::Ui, k: &str, txt: RichText, h: f32) {
+    let r = ui.add(egui::Button::new(txt).frame(false).min_size(egui::vec2(0.0, h)));
+    if r.clicked() { app.to_open.push(k.to_string()); }
+    let fav = app.favs.iter().any(|f| f == k);
+    r.context_menu(|ui| {
+        if ui.button(if fav { "Remove from Favorites" } else { "Add to Favorites" }).clicked() {
+            if fav { app.favs.retain(|f| f != k); } else { app.favs.push(k.to_string()); }
+            save_favs(&app.favs);
+            ui.close_menu();
+        }
+    });
+}
 pub fn menu(app: &mut App, ui: &mut egui::Ui) {
     ui.with_layout(egui::Layout::top_down_justified(egui::Align::Min), |ui| {
         ui.spacing_mut().item_spacing.y = 2.0;
         let t = tree();
+        // search (Ctrl+K)
+        let sr = egui::Frame::new().fill(glass(215)).stroke(egui::Stroke::new(1.0, glass(240))).corner_radius(14).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("🔍").color(MUTED));
+                let r = ui.add(egui::TextEdit::singleline(&mut app.search).hint_text("Search   Ctrl+K").frame(false).desired_width(f32::INFINITY));
+                if app.search_focus { r.request_focus(); app.search_focus = false; }
+                r
+            }).inner
+        }).inner;
+        let q = app.search.trim().to_lowercase();
+        if !q.is_empty() {
+            let mut all = vec![];
+            leaves(&t, &mut all);
+            let hits: Vec<(&str, &str)> = all.into_iter().filter(|(k, n)| n.to_lowercase().contains(&q) || k.contains(&q)).collect();
+            if sr.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) { if let Some((k, _)) = hits.first() { app.to_open.push(k.to_string()); app.search.clear(); } }
+            if ui.input(|i| i.key_pressed(egui::Key::Escape)) { app.search.clear(); }
+            section(ui, "RESULTS");
+            if hits.is_empty() { ui.label(RichText::new("Nothing found").color(MUTED)); }
+            for (k, n) in hits { entry(app, ui, k, RichText::new(format!("{}  {n}", icon(k))).size(14.5).color(INK), 28.0); }
+            return;
+        }
+        if !app.favs.is_empty() {
+            section(ui, "FAVORITES");
+            for k in app.favs.clone() { entry(app, ui, &k, RichText::new(format!("★  {}", title(&k))).size(14.5).color(ORANGE_DK), 28.0); }
+        }
+        section(ui, "ALL SETTINGS");
         menu_nodes(app, ui, &t, 0);
+        ui.add_space(8.0);
+        ui.label(RichText::new("Right-click a page to pin it to Favorites.").size(11.0).color(MUTED));
     });
 }
 fn menu_nodes(app: &mut App, ui: &mut egui::Ui, nodes: &[Node], depth: usize) {
@@ -90,9 +143,8 @@ fn menu_nodes(app: &mut App, ui: &mut egui::Ui, nodes: &[Node], depth: usize) {
                 let txt = if top { format!("{}  {}", icon(k), t) } else { format!("{pad}{t}") };
                 let mut rt = RichText::new(txt).size(if top { 15.0 } else { 14.0 });
                 if *k == "terminal" { rt = rt.strong().color(ORANGE_DK); } else if off { rt = rt.color(Color32::from_rgb(0xbf, 0xae, 0xa0)); } else { rt = rt.color(INK); }
-                let r = ui.add(egui::Button::new(rt).frame(false).min_size(egui::vec2(0.0, if top { 30.0 } else { 26.0 })));
-                if r.clicked() { app.to_open.push(k.to_string()); }
-                if off { r.on_hover_text(format!("Only in {} mode", modes.iter().map(|m| mode_name(m)).collect::<Vec<_>>().join(" / "))); }
+                entry(app, ui, k, rt, if top { 30.0 } else { 26.0 });
+                let _ = off;
                 if *k == "terminal" || *k == "mode" { ui.add_space(4.0); }
             }
             Group(t, ic, c) => {
@@ -119,6 +171,7 @@ pub fn page(app: &mut App, ui: &mut egui::Ui, w: &mut Win) {
         }
     }
     match w.key.as_str() {
+        "home" => crate::home::home(app, ui, w),
         "status" => status(app, ui),
         "terminal" => terminal(app, ui, w),
         "wireless" => wireless(app, ui, w),
@@ -822,7 +875,7 @@ fn terminal(app: &mut App, ui: &mut egui::Ui, w: &mut Win) {
             if t.scroll { ui.scroll_to_cursor(Some(egui::Align::BOTTOM)); t.scroll = false; }
         });
         ui.horizontal(|ui| {
-            ui.label(RichText::new(format!("[root@KullaBox {}]>", t.cwd)).monospace().color(Color32::from_rgb(0x7e, 0xe2, 0xa8)));
+            ui.label(RichText::new(format!("[root@KullaOS {}]>", t.cwd)).monospace().color(Color32::from_rgb(0x7e, 0xe2, 0xa8)));
             let r = ui.add(egui::TextEdit::singleline(&mut t.input).font(egui::TextStyle::Monospace).text_color(Color32::WHITE)
                 .background_color(TERM_BG).frame(false).desired_width(f32::INFINITY).interactive(!t.busy).hint_text(if t.busy { "running…" } else { "" }));
             if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) { run = Some(std::mem::take(&mut t.input)); r.request_focus(); }
@@ -844,7 +897,7 @@ fn terminal(app: &mut App, ui: &mut egui::Ui, w: &mut Win) {
     }
     if let Some(c) = run {
         let t = &mut w.term;
-        t.lines.push((4, format!("[root@KullaBox {}]> {c}", t.cwd)));
+        t.lines.push((4, format!("[root@KullaOS {}]> {c}", t.cwd)));
         t.scroll = true;
         let cmd = c.trim().to_string();
         if !cmd.is_empty() { t.hist.push(cmd.clone()); }

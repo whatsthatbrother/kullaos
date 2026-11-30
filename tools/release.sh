@@ -9,7 +9,7 @@ mkdir -p dist
 file="kullabox-$ver-wr3000-v1.bin"
 cp "$img" "dist/$file"
 sum=$(sha256sum "dist/$file" | cut -d' ' -f1)
-printf '{"version":"KullaBox %s","file":"%s","sha256":"%s","notes":%s}\n' "$ver" "$file" "$sum" \
+printf '{"version":"KullaOS %s","file":"%s","sha256":"%s","notes":%s}\n' "$ver" "$file" "$sum" \
   "$(printf '%s' "$notes" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')" > dist/latest.json
 cat dist/latest.json
 echo "Upload dist/$file and dist/latest.json to a GitHub Release tagged v$ver (mark it latest)."

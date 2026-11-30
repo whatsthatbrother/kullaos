@@ -212,7 +212,7 @@ async function pStatus() {
     <dt>Lloji</dt><dd>${esc(wan.proto || '–')}</dd><dt>IP</dt><dd>${a4(wan) ? `${a4(wan).address}/${a4(wan).mask}` : '–'}</dd><dt>Gateway</dt><dd>${esc(gw(wan) || '–')}</dd>
     <dt>DNS</dt><dd>${esc((wan['dns-server'] || []).join(', ') || '–')}</dd></dl></div>` : ''}
   <div class="card"><h4>LAN</h4><dl class="kv"><dt>IP</dt><dd>${a4(lan) ? `${a4(lan).address}/${a4(lan).mask}` : '–'}</dd><dt>Pajisje të njohura</dt><dd>${Object.keys(hosts).length}</dd></dl></div>
-  <div class="card"><h4>Sistemi dhe shëndeti</h4><dl class="kv"><dt>Mënyra</dt><dd>${MODES[mode]}</dd><dt>Modeli</dt><dd>${esc(board.model || '')}</dd><dt>Softueri</dt><dd>${esc(about.version || 'KullaBox')}</dd>
+  <div class="card"><h4>Sistemi dhe shëndeti</h4><dl class="kv"><dt>Mënyra</dt><dd>${MODES[mode]}</dd><dt>Modeli</dt><dd>${esc(board.model || '')}</dd><dt>Softueri</dt><dd>${esc(about.version || 'KullaOS')}</dd>
    <dt>Ndezur prej</dt><dd>${up(info.uptime || 0)}</dd><dt>Ngarkesa</dt><dd>${((info.load || [0])[0] / 65536).toFixed(2)}</dd>
     ${await healthRows(used, Math.round((mem.total || 0) / 1048576))}</dl></div></div>
   ${await statusMore()}`;
@@ -429,7 +429,7 @@ async function upload(file, path) {
 }
 async function pBackup() {
   return { html: `<h2>Backup / Rikthim</h2><div class="grid"><div class="card"><h4>Backup</h4><p class="note">Ruan të gjitha cilësimet në një skedar në këtë kompjuter (përmban edhe fjalëkalimet e Wi-Fi: ruaje në vend të sigurt).</p><button class="btn" id="bk">Shkarko backup-in</button></div>
-    <div class="card"><h4>Rikthim</h4><p class="note">Zgjidh një backup të KullaBox-it; pajisja i merr cilësimet dhe riniset.</p><input id="rf" type="file" accept=".tar.gz,.tgz"><div class="row" style="margin-top:10px"><button class="btn" id="rs">Rikthe dhe rinis</button></div></div></div>`,
+    <div class="card"><h4>Rikthim</h4><p class="note">Zgjidh një backup të KullaOS-it; pajisja i merr cilësimet dhe riniset.</p><input id="rf" type="file" accept=".tar.gz,.tgz"><div class="row" style="margin-top:10px"><button class="btn" id="rs">Rikthe dhe rinis</button></div></div></div>`,
     bind: () => {
       $('#bk').onclick = () => run(async () => {
         // cgi-backup reads a urlencoded body (as LuCI sends it), not multipart
@@ -447,7 +447,7 @@ async function pBackup() {
 }
 async function pFirmware() {
   const ab = await K.plugin('about').catch(() => ({}));
-  return { html: `<h2>Firmware</h2><div class="card"><dl class="kv"><dt>Versioni</dt><dd>${esc(ab.version || 'KullaBox')}</dd></dl>
+  return { html: `<h2>Firmware</h2><div class="card"><dl class="kv"><dt>Versioni</dt><dd>${esc(ab.version || 'KullaOS')}</dd></dl>
     <label class="row" style="gap:8px;margin:14px 0 4px"><input id="fk" type="checkbox" checked> Mbaj cilësimet</label>
     <div id="fkp" class="row" style="gap:8px" hidden><input id="fkpw" type="password" placeholder="Fjalëkalimi i root" autocomplete="current-password"><button class="btn ghost" id="fkok">Konfirmo</button></div>
     <p class="note">Pa këtë, pajisja kthehet në cilësimet e fabrikës. Për ta fikur kërkohet fjalëkalimi i root.</p>

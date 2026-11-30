@@ -4,6 +4,7 @@
 //! cards, switches). New Terminal exists only here. Requests run on a worker thread, so nothing freezes.
 #![windows_subsystem = "windows"]
 mod api;
+mod home;
 mod last;
 mod more;
 mod net;
@@ -43,6 +44,7 @@ pub struct App {
     pub data: HashMap<String, (Instant, Result<Value, String>)>, pub pending: HashSet<String>,
     wins: Vec<Win>, next_id: u64, pub open_groups: HashSet<String>, pub focus: Option<u64>,
     status: String, status_ok: bool, status_t: Instant, pub to_open: Vec<String>,
+    pub search: String, pub search_focus: bool, pub favs: Vec<String>,
 }
 
 fn recent_file() -> std::path::PathBuf { api::data_dir().join("recent.txt") }
@@ -79,7 +81,8 @@ impl App {
         og.insert("General Settings".to_string());
         App { tx, rx, addr, user, pass: String::new(), recent, connecting: false, err: String::new(), connected: false, identity: String::new(), mode: "router".into(),
             data: HashMap::new(), pending: HashSet::new(), wins: Vec::new(), next_id: 1, open_groups: og, focus: None,
-            status: String::new(), status_ok: true, status_t: Instant::now(), to_open: Vec::new() }
+            status: String::new(), status_ok: true, status_t: Instant::now(), to_open: Vec::new(),
+            search: String::new(), search_focus: false, favs: pages::load_favs() }
     }
 
     pub fn job(&mut self, key: &str, f: impl FnOnce(&mut api::Client) -> Result<Value, String> + Send + 'static) {
@@ -128,7 +131,7 @@ impl App {
         while let Ok((k, r)) = self.rx.try_recv() {
             if k == "@login" {
                 self.connecting = false;
-                match r { Ok(_) => { self.connected = true; self.err.clear(); self.save_recent(); self.open("status"); } Err(e) => self.err = e }
+                match r { Ok(_) => { self.connected = true; self.err.clear(); self.save_recent(); self.open("home"); } Err(e) => self.err = e }
                 continue;
             }
             self.pending.remove(&k);
@@ -152,6 +155,8 @@ impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _f: &mut eframe::Frame) {
         self.test_hooks(ctx);
         self.receive();
+        paint_bg(ctx);
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::K)) { self.search_focus = true; }
         if !self.connected { self.connect_ui(ctx); return; }
 
         self.want("kb", Duration::from_secs(30), |c| {
@@ -161,19 +166,20 @@ impl eframe::App for App {
         });
         if let Some(Ok(v)) = self.get("kb").cloned() {
             let h = v["sys"]["values"].as_object().and_then(|o| o.values().next()).map(|x| s(&x["hostname"])).unwrap_or_default();
-            self.identity = if h.is_empty() || h == "OpenWrt" { "KullaBox".into() } else { h };
+            self.identity = if h.is_empty() || h == "OpenWrt" { "KullaOS".into() } else { h };
             self.mode = s(&v["kb"]["values"]["main"]["mode"]);
             if self.mode.is_empty() { self.mode = "router".into(); }
         }
 
         // ---------------------------------------------------------------- top bar
-        egui::TopBottomPanel::top("top").frame(egui::Frame::new().fill(Color32::from_rgb(0xff, 0xfc, 0xf8)).inner_margin(egui::Margin::symmetric(16, 9))
-            .stroke(egui::Stroke::new(1.0, LINE))).show(ctx, |ui| {
+        egui::TopBottomPanel::top("top").frame(egui::Frame::new().inner_margin(egui::Margin { left: 14, right: 14, top: 12, bottom: 4 })).show_separator_line(false).show(ctx, |ui| {
+            let r = panel_frame().inner_margin(egui::Margin::symmetric(16, 9)).show(ui, |ui| {
             ui.horizontal(|ui| {
                 logo(ui, 26.0);
                 ui.label(RichText::new("KullaBox").strong().size(18.0).color(INK));
                 ui.add_space(10.0);
-                ui.label(RichText::new(format!("{}  ·  {}@{}", self.identity, self.user, self.addr)).color(MUTED));
+                pill(ui, &if self.identity == "KullaOS" { "KullaOS".to_string() } else { format!("{} · KullaOS", self.identity) }, ORANGE_DK);
+                ui.label(RichText::new(format!("{}@{}", self.user, self.addr)).color(MUTED));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if danger_btn(ui, "Log out").clicked() { self.disconnect(); }
                     ui.add_space(8.0);
@@ -184,18 +190,24 @@ impl eframe::App for App {
                     }
                 });
             });
+            });
+            gloss(ui, r.response.rect, 24.0);
         });
         if !self.connected { return; }
 
         // ---------------------------------------------------------------- the menu tree
-        egui::SidePanel::left("menu").exact_width(236.0).resizable(false)
-            .frame(egui::Frame::new().fill(Color32::from_rgb(0xff, 0xf8, 0xf1)).inner_margin(egui::Margin::symmetric(10, 12)).stroke(egui::Stroke::new(1.0, LINE)))
+        egui::SidePanel::left("menu").exact_width(262.0).resizable(false).show_separator_line(false)
+            .frame(egui::Frame::new().inner_margin(egui::Margin { left: 14, right: 6, top: 8, bottom: 14 }))
             .show(ctx, |ui| {
-                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| { pages::menu(self, ui); });
+                let r = panel_frame().inner_margin(egui::Margin::symmetric(10, 12)).show(ui, |ui| {
+                    ui.set_min_height(ui.available_height());
+                    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| { pages::menu(self, ui); });
+                });
+                gloss(ui, r.response.rect, 24.0);
             });
 
         // ---------------------------------------------------------------- the windows
-        let area = egui::CentralPanel::default().frame(egui::Frame::new().fill(DESK)).show(ctx, |ui| { paint_desk(ui); ui.max_rect() }).inner;
+        let area = egui::CentralPanel::default().frame(egui::Frame::new()).show(ctx, |ui| ui.max_rect()).inner;
         let mut wins = std::mem::take(&mut self.wins);
         for w in wins.iter_mut() {
             let title = if w.key == "terminal" { format!("Terminal  <{}>", w.id) } else { pages::title(&w.key).to_string() };
@@ -206,7 +218,7 @@ impl eframe::App for App {
                 .default_pos(area.min + egui::vec2(24.0 + (w.id % 9) as f32 * 28.0, 18.0 + (w.id % 9) as f32 * 24.0))
                 .constrain_to(area).resizable(true).frame(window_frame())
                 .show(ctx, |ui| {
-                    if w.key == "terminal" { pages::page(self, ui, w); }
+                    if w.key == "terminal" || w.key == "home" { pages::page(self, ui, w); }
                     else { egui::ScrollArea::vertical().id_salt(("ws", w.id)).auto_shrink([false, false]).show(ui, |ui| pages::page(self, ui, w)); }
                 });
             if self.focus == Some(w.id) { if let Some(r) = r { ctx.move_to_top(r.response.layer_id); } self.focus = None; }
@@ -220,12 +232,13 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) { let _ = self.tx.send(Msg::Quit); }
+    // an opaque base, so the glass is drawn over the light (not over a transparent window)
+    fn clear_color(&self, _v: &egui::Visuals) -> [f32; 4] { [0.984, 0.945, 0.918, 1.0] }
 }
 
 impl App {
     fn connect_ui(&mut self, ctx: &egui::Context) {
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(DESK)).show(ctx, |ui| {
-            paint_desk(ui);
+        egui::CentralPanel::default().frame(egui::Frame::new()).show(ctx, |ui| {
             ui.add_space(((ui.available_height() - 470.0) / 2.0).max(10.0));
             ui.vertical_centered(|ui| {
                 ui.set_max_width(480.0);
@@ -288,7 +301,7 @@ impl App {
             }
             if n == 40 {
                 if let Some(id) = self.wins.iter().find(|w| w.key == "terminal").map(|w| w.id) {
-                    if let Some(w) = self.wins.iter_mut().find(|w| w.id == id) { w.term.busy = true; w.term.lines.push((4, "[root@KullaBox /root]> help".into())); }
+                    if let Some(w) = self.wins.iter_mut().find(|w| w.id == id) { w.term.busy = true; w.term.lines.push((4, "[root@KullaOS /root]> help".into())); }
                     self.job(&format!("term:{id}"), |c| c.call("kullabox", "term", json!({ "cmd": "help", "cwd": "/root" })));
                 }
             }

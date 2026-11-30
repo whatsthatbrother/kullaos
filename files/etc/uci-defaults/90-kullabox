@@ -1,12 +1,12 @@
 #!/bin/sh
 # KullaBox: the start page opens the KullaBox UI (LuCI stays at /cgi-bin/luci); its own setting: the mode.
 cat > /www/index.html <<'HTML'
-<!doctype html><meta http-equiv="refresh" content="0; url=/kullabox/"><a href="/kullabox/">KullaBox</a>
+<!doctype html><meta http-equiv="refresh" content="0; url=/kullabox/"><a href="/kullabox/">KullaOS</a>
 HTML
 # the device's name and login banner say KullaBox
 [ "$(uci -q get system.@system[0].hostname)" = "OpenWrt" ] && { uci set system.@system[0].hostname=Kulla; uci commit system; }
 printf '
-  KullaBox - %s
+  KullaOS - %s
 
 ' "$(cat /etc/kullabox_version 2>/dev/null)" > /etc/banner
 [ -f /etc/config/kullabox ] || { touch /etc/config/kullabox; uci set kullabox.main=kullabox; uci set kullabox.main.mode=router; uci commit kullabox; }

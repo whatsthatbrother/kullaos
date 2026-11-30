@@ -383,7 +383,7 @@ const methods = {
 	// the system as KullaBox shows it (no OpenWrt name)
 	about: {
 		call: function() {
-			return { version: trim(readfile('/etc/kullabox_version') || 'KullaBox'), base: trim(sh('. /etc/openwrt_release; echo "$DISTRIB_RELEASE"').output) };
+			return { version: trim(readfile('/etc/kullabox_version') || 'KullaOS'), base: trim(sh('. /etc/openwrt_release; echo "$DISTRIB_RELEASE"').output) };
 		}
 	}
 };

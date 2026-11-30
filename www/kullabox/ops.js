@@ -145,7 +145,7 @@ async function exec(cmd, params) {
 async function guestGet() {
   const [net, wl] = await Promise.all([K.get('network'), K.get('wireless')]);
   const g0 = wl.kb_guest0 || {}, g1 = wl.kb_guest1 || {}, g = g0.ssid ? g0 : g1;
-  return { on24: !!wl.kb_guest0 && g0.disabled !== '1', on5: !!wl.kb_guest1 && g1.disabled !== '1', ssid: g.ssid || 'KullaBox-Mysafir',
+  return { on24: !!wl.kb_guest0 && g0.disabled !== '1', on5: !!wl.kb_guest1 && g1.disabled !== '1', ssid: g.ssid || 'KullaOS-Guest',
     enc: g.encryption || 'sae-mixed', key: g.key || '', hidden: g.hidden === '1', ip: (net.guest && net.guest.ipaddr) || '192.168.20.1' };
 }
 async function guestSet(o) {
