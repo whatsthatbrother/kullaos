@@ -331,7 +331,7 @@ const FEAT = {
           const w = await K.get('wireless');
           for (const s of Object.keys(w).filter(k => w[k]['.type'] === 'wifi-iface' && w[k].mode === 'ap')) {
             const l = asList(w[s].maclist).filter(x => x !== mac); if (on) l.push(mac);
-            if (l.length) await K.set('wireless', s, { macfilter: 'deny', maclist: l }); else { await K.set('wireless', s, { macfilter: 'disable' }); await K.del('wireless', s, 'maclist').catch(() => {}); }
+            if (l.length) await K.set('wireless', s, { macfilter: 'deny', maclist: l }); else { await K.del('wireless', s, 'macfilter').catch(() => {}); await K.del('wireless', s, 'maclist').catch(() => {}); }
           }
           await K.apply();
         };
@@ -346,7 +346,7 @@ const FEAT = {
             for (const s of Object.keys(w).filter(k => w[k]['.type'] === 'wifi-iface')) {
               const l = asList(w[s].maclist); if (!l.includes(m)) continue;
               const n = l.filter(x => x !== m); ch = true;
-              if (n.length) await K.set('wireless', s, { maclist: n }); else { await K.set('wireless', s, { macfilter: 'disable' }); await K.del('wireless', s, 'maclist').catch(() => {}); }
+              if (n.length) await K.set('wireless', s, { maclist: n }); else { await K.del('wireless', s, 'macfilter').catch(() => {}); await K.del('wireless', s, 'maclist').catch(() => {}); }
             }
             const dh = await K.get('dhcp');
             for (const [k, v] of Object.entries(dh)) if (v['.type'] === 'host' && asList(v.mac).map(x => x.toLowerCase()).includes(m)) { await K.del('dhcp', k); ch = true; }
