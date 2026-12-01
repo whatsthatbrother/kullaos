@@ -248,8 +248,15 @@ const methods = {
 				return { output: '', help: { busybox: ap, other: ex }, cwd: cwd };
 			}
 			writefile('/tmp/.kbterm.sh', `cd ${q(cwd)} 2>/dev/null || cd /root\n${cmd}\necho\necho "__KBCWD=$(pwd)"\n`);
-			const r = sh('timeout 30 sh /tmp/.kbterm.sh </dev/null 2>&1');
-			unlink('/tmp/.kbterm.sh');
+			// BusyBox has no `timeout`: a watchdog stops the command after 30 s (its own output goes to /dev/null, so
+			// the read below does not wait for it)
+			// (set -m: the command and the watchdog get process groups of their own, so a stop ends the whole command)
+			writefile('/tmp/.kbterm.run', 'set -m\nrm -f /tmp/.kbterm.to\nsh /tmp/.kbterm.sh </dev/null 2>&1 & P=$!\n' +
+				'( sleep 30; kill -TERM -$P 2>/dev/null && touch /tmp/.kbterm.to ) >/dev/null 2>&1 </dev/null & W=$!\n' +
+				'wait $P; R=$?\nkill -TERM -$W 2>/dev/null\n[ -f /tmp/.kbterm.to ] && { rm -f /tmp/.kbterm.to; exit 124; }\nexit $R\n');
+			// the command's own errors are already in its output; the run script's stderr has only job-control notes
+			const r = sh('sh /tmp/.kbterm.run 2>/dev/null');
+			unlink('/tmp/.kbterm.sh'); unlink('/tmp/.kbterm.run');
 			let out = r.output || '', nc = cwd;
 			const m = match(out, /\n?__KBCWD=([^\n]*)\n?$/);
 			if (m) { nc = m[1]; out = substr(out, 0, length(out) - length(m[0])); }
