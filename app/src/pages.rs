@@ -79,84 +79,176 @@ pub fn load_favs() -> Vec<String> {
     std::fs::read_to_string(favs_file()).map(|t| t.lines().filter(|l| !l.trim().is_empty()).map(str::to_string).collect())
         .unwrap_or_else(|_| vec!["wireless".into(), "clients".into(), "firmware".into()])
 }
-fn save_favs(f: &[String]) { let _ = std::fs::write(favs_file(), f.join("
-")); }
+fn save_favs(f: &[String]) { let _ = std::fs::write(favs_file(), f.join("\n")); }
 fn leaves(n: &[Node], out: &mut Vec<(&'static str, &'static str)>) {
     for x in n { match x { Leaf(k, t, _) => { if !out.iter().any(|o| o.0 == *k) { out.push((k, t)); } } Group(_, _, c) => leaves(c, out) } }
 }
-fn section(ui: &mut egui::Ui, t: &str) { ui.add_space(8.0); ui.label(RichText::new(t).size(11.0).strong().color(MUTED)); ui.add_space(2.0); }
-/// one menu entry: click opens, right-click pins / unpins it in Favorites
-fn entry(app: &mut App, ui: &mut egui::Ui, k: &str, txt: RichText, h: f32) {
-    let r = ui.add(egui::Button::new(txt).frame(false).min_size(egui::vec2(0.0, h)));
-    if r.clicked() { app.to_open.push(k.to_string()); }
+pub fn mode_short(m: &str) -> &'static str {
+    match m { "ap" => "AP", "ext" => "EXT", "wisp" => "WISP", "client" => "CLIENT", _ => "ROUTER" }
+}
+/// the window's name in the head and the bottom bar: "SYSTEM_STATUS", "WI-FI_SETTINGS", "TERMINAL_3"
+pub fn win_name(key: &str, id: u64) -> String {
+    if key == "terminal" { return format!("TERMINAL_{id}"); }
+    title(key).to_uppercase().replace(" / ", "_").replace(' ', "_")
+}
+/// the tag of a saved router in the login window
+pub fn profile_tag(a: &str, u: &str, t: &str) -> String {
+    if a.contains("127.0.0.1") || a.contains("localhost") { "LOCAL".into() } else if !t.is_empty() { t.to_string() } else if u != "root" { "ADMIN".into() } else { "LAN".into() }
+}
+
+fn section(ui: &mut egui::Ui, t: &str, sign: Option<&str>) -> bool {
+    ui.add_space(10.0);
+    let mut clicked = false;
+    ui.horizontal(|ui| {
+        ui.add_space(4.0);
+        ui.label(caps(t));
+        if let Some(sg) = sign {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_space(4.0);
+                if ui.add(egui::Label::new(RichText::new(sg).font(bold(11.0)).color(MUTED)).sense(egui::Sense::click())).clicked() { clicked = true; }
+            });
+        }
+    });
+    ui.add_space(2.0);
+    clicked
+}
+/// one menu row: black when it is the page in front, gray with a green dot and OPEN when its window is open,
+/// a count on the right (clients, devices), the mode it needs when it is not for this mode; right-click pins it
+fn row(app: &mut App, ui: &mut egui::Ui, k: &str, text: &str, indent: f32, color: Option<Color32>, off: bool) {
+    let front = app.active_key().as_deref() == Some(k);
+    let open = app.open_keys().iter().any(|x| x == k);
+    let w = ui.available_width();
+    let h = 28.0;
+    let (r, resp) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::click());
+    let p = ui.painter();
+    let box_r = egui::Rect::from_min_max(egui::pos2(r.left() + indent, r.top() + 1.0), egui::pos2(r.right(), r.bottom() - 1.0));
+    let (bg, fg) = if front { (INK, Color32::WHITE) } else if open || resp.hovered() { (SEL_BG, INK) } else { (Color32::TRANSPARENT, color.unwrap_or(if off { Color32::from_rgb(0xa8, 0xab, 0xb1) } else { Color32::from_rgb(0x3c, 0x40, 0x46) })) };
+    if bg != Color32::TRANSPARENT { p.rect_filled(box_r, 6, bg); }
+    let mut x = box_r.left() + 10.0;
+    if open && !front { p.circle_filled(egui::pos2(x + 2.0, box_r.center().y), 3.5, GOOD); x += 12.0; }
+    let font = if front || open { bold(13.0) } else { mono(13.0) };
+    p.text(egui::pos2(x, box_r.center().y), egui::Align2::LEFT_CENTER, text, font, fg);
+    // right side: the dot of the page in front, OPEN, a count, or the mode it needs
+    let right = egui::pos2(box_r.right() - 10.0, box_r.center().y);
+    if front { p.circle_filled(right - egui::vec2(2.0, 0.0), 3.5, ORANGE_DK); }
+    else if open { p.text(right, egui::Align2::RIGHT_CENTER, "OPEN", bold(10.5), MUTED); }
+    else {
+        let n = match k { "clients" => app.counts.0, "devices" => app.counts.1, _ => 0 };
+        if n > 0 { p.text(right, egui::Align2::RIGHT_CENTER, n.to_string(), mono(12.0), MUTED); }
+        if off {
+            let t = mode_short(&app.mode);
+            let g = p.layout_no_wrap(t.to_string(), bold(10.0), Color32::from_rgb(0x5a, 0x5e, 0x66));
+            let tr = egui::Rect::from_min_size(right - egui::vec2(g.size().x + 10.0, 9.0), g.size() + egui::vec2(10.0, 4.0));
+            p.rect_filled(tr, 4, Color32::from_rgb(0xf3, 0xf4, 0xf6));
+            p.rect_stroke(tr, 4, egui::Stroke::new(1.0, Color32::from_rgb(0xd6, 0xd8, 0xdc)), egui::StrokeKind::Inside);
+            p.galley(tr.min + egui::vec2(5.0, 2.0), g, INK);
+        }
+    }
+    if resp.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
+    if resp.clicked() { app.to_open.push(k.to_string()); }
     let fav = app.favs.iter().any(|f| f == k);
-    r.context_menu(|ui| {
-        if ui.button(if fav { "Remove from Favorites" } else { "Add to Favorites" }).clicked() {
+    resp.context_menu(|ui| {
+        if ui.button(if fav { "Unpin  ★" } else { "Pin  ★" }).clicked() {
             if fav { app.favs.retain(|f| f != k); } else { app.favs.push(k.to_string()); }
             save_favs(&app.favs);
             ui.close_menu();
         }
     });
 }
+/// a group row: orange with ▾ when open, gray with › when closed
+fn group_row(app: &mut App, ui: &mut egui::Ui, t: &str, indent: f32) {
+    let is = app.open_groups.contains(t);
+    let w = ui.available_width();
+    let (r, resp) = ui.allocate_exact_size(egui::vec2(w, 28.0), egui::Sense::click());
+    let p = ui.painter();
+    let box_r = egui::Rect::from_min_max(egui::pos2(r.left() + indent, r.top() + 1.0), egui::pos2(r.right(), r.bottom() - 1.0));
+    if resp.hovered() { p.rect_filled(box_r, 6, SEL_BG); ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
+    let col = if is { ORANGE_DK } else { Color32::from_rgb(0x3c, 0x40, 0x46) };
+    p.text(egui::pos2(box_r.left() + 10.0, box_r.center().y), egui::Align2::LEFT_CENTER, t, if is { bold(13.0) } else { mono(13.0) }, col);
+    p.text(egui::pos2(box_r.right() - 10.0, box_r.center().y), egui::Align2::RIGHT_CENTER, if is { "▾" } else { "›" }, mono(13.0), col);
+    if resp.clicked() { if is { app.open_groups.remove(t); } else { app.open_groups.insert(t.to_string()); } }
+}
+
 pub fn menu(app: &mut App, ui: &mut egui::Ui) {
-    ui.with_layout(egui::Layout::top_down_justified(egui::Align::Min), |ui| {
-        ui.spacing_mut().item_spacing.y = 2.0;
-        let t = tree();
-        // search (Ctrl+K)
-        let sr = egui::Frame::new().fill(glass(215)).stroke(egui::Stroke::new(1.0, glass(240))).corner_radius(14).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("🔍").color(MUTED));
-                let r = ui.add(egui::TextEdit::singleline(&mut app.search).hint_text("Search   Ctrl+K").frame(false).desired_width(f32::INFINITY));
-                if app.search_focus { r.request_focus(); app.search_focus = false; }
-                r
-            }).inner
-        }).inner;
-        let q = app.search.trim().to_lowercase();
-        if !q.is_empty() {
-            let mut all = vec![];
-            leaves(&t, &mut all);
-            let hits: Vec<(&str, &str)> = all.into_iter().filter(|(k, n)| n.to_lowercase().contains(&q) || k.contains(&q)).collect();
-            if sr.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) { if let Some((k, _)) = hits.first() { app.to_open.push(k.to_string()); app.search.clear(); } }
-            if ui.input(|i| i.key_pressed(egui::Key::Escape)) { app.search.clear(); }
-            section(ui, "RESULTS");
-            if hits.is_empty() { ui.label(RichText::new("Nothing found").color(MUTED)); }
-            for (k, n) in hits { entry(app, ui, k, RichText::new(format!("{}  {n}", icon(k))).size(14.5).color(INK), 28.0); }
-            return;
-        }
-        if !app.favs.is_empty() {
-            section(ui, "FAVORITES");
-            for k in app.favs.clone() { entry(app, ui, &k, RichText::new(format!("★  {}", title(&k))).size(14.5).color(ORANGE_DK), 28.0); }
-        }
-        section(ui, "ALL SETTINGS");
-        menu_nodes(app, ui, &t, 0);
-        ui.add_space(8.0);
-        ui.label(RichText::new("Right-click a page to pin it to Favorites.").size(11.0).color(MUTED));
+    ui.spacing_mut().item_spacing.y = 2.0;
+    let t = tree();
+    let mut all = vec![];
+    leaves(&t, &mut all);
+    all.retain(|(k, _)| *k != "terminal");
+    // search, ^K
+    let sr = egui::Frame::new().fill(Color32::WHITE).stroke(egui::Stroke::new(1.0, Color32::from_rgb(0xd9, 0xdb, 0xdf))).corner_radius(8).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            let (r, _) = ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::hover());
+            ui.painter().circle_stroke(r.center() - egui::vec2(1.5, 1.5), 5.0, egui::Stroke::new(1.6, INK));
+            ui.painter().line_segment([r.center() + egui::vec2(2.2, 2.2), r.center() + egui::vec2(6.0, 6.0)], egui::Stroke::new(1.8, INK));
+            let r = ui.add(egui::TextEdit::singleline(&mut app.search).hint_text(RichText::new("SEARCH...").font(bold(12.0)).color(MUTED)).frame(false).font(mono(13.0)).desired_width(ui.available_width() - 34.0));
+            if app.search_focus { r.request_focus(); app.search_focus = false; }
+            tag(ui, "^K");
+            r
+        }).inner
+    }).inner;
+    ui.add_space(8.0);
+    // ALL / PINNED
+    egui::Frame::new().fill(Color32::from_rgb(0xf1, 0xf2, 0xf4)).stroke(egui::Stroke::new(1.0, LINE)).corner_radius(8).inner_margin(egui::Margin::same(3)).show(ui, |ui| {
+        ui.columns(2, |c| {
+            for (i, (lbl, pinned)) in [(format!("ALL ({})", all.len()), false), (format!("★ PINNED ({})", app.favs.len()), true)].into_iter().enumerate() {
+                let on = app.pinned_tab == pinned;
+                let (r, resp) = c[i].allocate_exact_size(egui::vec2(c[i].available_width(), 28.0), egui::Sense::click());
+                if on { c[i].painter().rect_filled(r, 6, INK); }
+                c[i].painter().text(r.center(), egui::Align2::CENTER_CENTER, lbl, bold(12.0), if on { Color32::WHITE } else { Color32::from_rgb(0x3c, 0x40, 0x46) });
+                if resp.clicked() { app.pinned_tab = pinned; }
+            }
+        });
     });
+    let q = app.search.trim().to_lowercase();
+    if !q.is_empty() {
+        let hits: Vec<(&str, &str)> = all.iter().cloned().filter(|(k, n)| n.to_lowercase().contains(&q) || k.contains(&q)).collect();
+        if sr.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) { if let Some((k, _)) = hits.first() { app.to_open.push(k.to_string()); app.search.clear(); } }
+        if ui.input(|i| i.key_pressed(egui::Key::Escape)) { app.search.clear(); }
+        section(ui, "Results", None);
+        if hits.is_empty() { ui.label(RichText::new("Nothing found").color(MUTED)); }
+        for (k, n) in hits { row(app, ui, k, n, 0.0, None, false); }
+        return;
+    }
+    if app.pinned_tab {
+        section(ui, "Pinned", None);
+        if app.favs.is_empty() { ui.label(RichText::new("Right-click a page to pin it.").font(mono(12.0)).color(MUTED)); }
+        for k in app.favs.clone() { row(app, ui, &k, title(&k), 0.0, None, false); }
+        return;
+    }
+    // the top pages under SYSTEM, then each top group: a header when open ([-]), a row when closed
+    section(ui, "System", None);
+    for n in &t { if let Leaf(k, tt, m) = n { if *k != "terminal" { let off = !m.is_empty() && !m.contains(&app.mode.as_str()); row(app, ui, k, tt, 0.0, None, off); } } }
+    for n in &t {
+        if let Group(g, _, c) = n {
+            if app.open_groups.contains(*g) {
+                if section(ui, g, Some("[-]")) { app.open_groups.remove(*g); }
+                menu_nodes(app, ui, c, 1);
+            } else {
+                group_row(app, ui, g, 0.0);
+            }
+        }
+    }
 }
 fn menu_nodes(app: &mut App, ui: &mut egui::Ui, nodes: &[Node], depth: usize) {
-    let pad = "    ".repeat(depth);
+    let indent = (depth.saturating_sub(1)) as f32 * 14.0;
     for n in nodes {
         match n {
             Leaf(k, t, modes) => {
                 let off = !modes.is_empty() && !modes.contains(&app.mode.as_str());
-                let top = depth == 0;
-                let txt = if top { format!("{}  {}", icon(k), t) } else { format!("{pad}{t}") };
-                let mut rt = RichText::new(txt).size(if top { 15.0 } else { 14.0 });
-                if *k == "terminal" { rt = rt.strong().color(ORANGE_DK); } else if off { rt = rt.color(Color32::from_rgb(0xbf, 0xae, 0xa0)); } else { rt = rt.color(INK); }
-                entry(app, ui, k, rt, if top { 30.0 } else { 26.0 });
-                let _ = off;
-                if *k == "terminal" || *k == "mode" { ui.add_space(4.0); }
-            }
-            Group(t, ic, c) => {
-                let is = app.open_groups.contains(*t);
-                let top = depth == 0;
-                let txt = if top { format!("{ic}  {t}") } else { format!("{pad}{t}") };
-                let arrow = if is { "⏷" } else { "⏵" };
-                let rt = RichText::new(format!("{txt}   {arrow}")).size(if top { 15.0 } else { 14.0 }).strong().color(if is { ORANGE_DK } else { INK });
-                if ui.add(egui::Button::new(rt).frame(false).min_size(egui::vec2(0.0, 30.0))).clicked() {
-                    if is { app.open_groups.remove(*t); } else { app.open_groups.insert(t.to_string()); }
+                if depth >= 2 {
+                    // children of an open group: a thin line on their left, as in the design
+                    let top = ui.cursor().top();
+                    row(app, ui, k, t, indent + 10.0, None, off);
+                    let x = ui.min_rect().left() + indent + 4.0;
+                    ui.painter().vline(x, top..=ui.cursor().top(), egui::Stroke::new(1.0, Color32::from_rgb(0xff, 0xc4, 0xb0)));
+                } else {
+                    row(app, ui, k, t, indent, None, off);
                 }
-                if is { menu_nodes(app, ui, c, depth + 1); if top { ui.add_space(4.0); } }
+            }
+            Group(t, _, c) => {
+                group_row(app, ui, t, indent);
+                if app.open_groups.contains(*t) { menu_nodes(app, ui, c, depth + 1); }
             }
         }
     }
@@ -507,20 +599,20 @@ fn status(app: &mut App, ui: &mut egui::Ui) {
     let Some(r) = app.get("status").cloned() else { ui.spinner(); return };
     let v = match r { Ok(v) => v, Err(e) => { err(ui, &e); return } };
     // back panel: the ports and their lights
-    card(ui, "Back panel", |ui| {
-        ui.horizontal(|ui| {
-            for p in ["wan", "lan1", "lan2", "lan3"] {
+    card(ui, "Back panel ports", |ui| {
+        ui.columns(4, |c| {
+            for (i, p) in ["wan", "lan1", "lan2", "lan3"].into_iter().enumerate() {
                 let d = &v["dev"][p];
                 let up = d["carrier"].as_bool().unwrap_or(false);
-                egui::Frame::new().fill(if up { Color32::from_rgb(0xe8, 0xf7, 0xee) } else { Color32::from_rgb(0xf4, 0xee, 0xe9) }).corner_radius(12)
-                    .stroke(egui::Stroke::new(1.0, if up { GOOD } else { LINE })).inner_margin(egui::Margin::symmetric(16, 10)).show(ui, |ui| {
-                        ui.set_width(96.0);
-                        ui.vertical(|ui| {
-                            let (r, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
-                            if up { ui.painter().circle_filled(r.center(), 6.0, GOOD); } else { ui.painter().circle_stroke(r.center(), 5.5, egui::Stroke::new(1.5, MUTED)); }
-                            ui.label(RichText::new(p.to_uppercase()).strong());
-                            ui.label(RichText::new(if up { s(&d["speed"]) } else { "no cable".into() }).size(12.0).color(MUTED));
+                egui::Frame::new().fill(if up { Color32::from_rgb(0xe9, 0xf5, 0xec) } else { Color32::WHITE }).corner_radius(8)
+                    .stroke(egui::Stroke::new(1.0, if up { GOOD } else { LINE })).inner_margin(egui::Margin::symmetric(10, 8)).show(&mut c[i], |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            let (r, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
+                            if up { ui.painter().circle_filled(r.center(), 4.0, GOOD); } else { ui.painter().circle_stroke(r.center(), 3.6, egui::Stroke::new(1.2, MUTED)); }
+                            ui.label(RichText::new(p.to_uppercase()).font(bold(13.0)).color(if up { INK } else { MUTED }));
                         });
+                        ui.label(RichText::new(if up { s(&d["speed"]) } else { "NO CABLE".into() }).font(mono(11.0)).color(MUTED));
                     });
             }
         });
@@ -531,34 +623,29 @@ fn status(app: &mut App, ui: &mut egui::Ui) {
     let h = &v["health"];
     ui.columns(2, |cols| {
         card(&mut cols[0], "System & Health", |ui| {
-            form_grid(ui, "sys", |ui| {
-                let mut row = |ui: &mut egui::Ui, k: &str, val: String| { label(ui, k); ui.label(RichText::new(val).strong()); ui.end_row(); };
-                row(ui, "Version", s(&v["about"]["version"]));
-                row(ui, "Mode", mode_name(&app.mode).into());
-                row(ui, "Uptime", dur(i["uptime"].as_u64().unwrap_or(0)));
-                row(ui, "CPU load", format!("{:.0}%", (i["load"][0].as_f64().unwrap_or(0.0) / 65536.0 * 100.0 / 2.0).min(100.0)));
-                row(ui, "Memory used", format!("{:.0}% of {}", (1.0 - avail / tot) * 100.0, bytes(tot)));
-                if let Some(t) = h["cpu"].as_f64() { row(ui, "CPU temperature", format!("{t:.0} °C")); }
-                if let Some(o) = h["wifi"].as_object() { for (k, t) in o { row(ui, if k == "phy0" { "Wi-Fi 2.4G temp." } else { "Wi-Fi 5G temp." }, format!("{:.0} °C", t.as_f64().unwrap_or(0.0))); } }
-                if let (Some(u), Some(t)) = (h["storage"]["used"].as_f64(), h["storage"]["total"].as_f64()) { row(ui, "Storage", format!("{:.0}% of {}", u / t.max(1.0) * 100.0, bytes(t * 1024.0))); }
-                if let Some(c) = h["conntrack"].as_u64() { row(ui, "Connections", c.to_string()); }
-            });
+            let cpu = (i["load"][0].as_f64().unwrap_or(0.0) / 65536.0 * 50.0).min(100.0);
+            kv(ui, "Version", b(s(&v["about"]["version"])));
+            kv(ui, "Uptime", b(dur(i["uptime"].as_u64().unwrap_or(0))));
+            kv(ui, "CPU load", RichText::new(format!("{cpu:.0}%")).font(bold(13.5)).color(if cpu < 60.0 { GOOD } else { WARN }));
+            kv(ui, "Memory", b(format!("{:.0}% / {:.0} MB", (1.0 - avail / tot) * 100.0, tot / 1048576.0)));
+            if let Some(t) = h["cpu"].as_f64() { kv(ui, "CPU temp", b(format!("{t:.0} °C"))); }
+            if let Some(o) = h["wifi"].as_object() { for (k, t) in o { kv(ui, if k == "phy0" { "Wi-Fi 2.4G temp" } else { "Wi-Fi 5G temp" }, b(format!("{:.0} °C", t.as_f64().unwrap_or(0.0)))); } }
+            if let (Some(u), Some(t)) = (h["storage"]["used"].as_f64(), h["storage"]["total"].as_f64()) { kv(ui, "Storage", b(format!("{:.0}% / {}", u / t.max(1.0) * 100.0, bytes(t * 1024.0)))); }
+            if let Some(c) = h["conntrack"].as_u64() { kv(ui, "Connections", b(c.to_string())); }
         });
         let ui = &mut cols[1];
-        card(ui, "Wi-Fi", |ui| {
-            form_grid(ui, "wf", |ui| {
-                for (r, b) in [("default_radio0", "2.4G"), ("default_radio1", "5G")] {
-                    let x = &v["wl"][r];
-                    let on = s(&x["disabled"]) != "1";
-                    label(ui, &format!("Wi-Fi {b}"));
-                    ui.horizontal(|ui| { ui.label(RichText::new(s(&x["ssid"])).strong()); pill(ui, if on { "On" } else { "Off" }, if on { GOOD } else { MUTED }); });
-                    ui.end_row();
-                }
-                label(ui, "Clients");
-                ui.label(RichText::new(v["ncl"].as_u64().unwrap_or(0).to_string()).strong()); ui.end_row();
-            });
-            ui.add_space(4.0);
-            if ghost_btn(ui, "Wi-Fi Clients").clicked() { app.to_open.push("clients".into()); }
+        card(ui, "Wi-Fi radios", |ui| {
+            for (r, bd) in [("default_radio0", "2.4G"), ("default_radio1", "5.0G")] {
+                let x = &v["wl"][r];
+                let on = s(&x["disabled"]) != "1";
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(bd).font(mono(12.5)).color(Color32::from_rgb(0x3c, 0x40, 0x46)));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| { pill(ui, if on { "On" } else { "Off" }, if on { GOOD } else { MUTED }); ui.label(b(s(&x["ssid"]))); });
+                });
+            }
+            kv(ui, "Clients", b(v["ncl"].as_u64().unwrap_or(0).to_string()));
+            ui.add_space(6.0);
+            if ghost_btn(ui, "Wi-Fi Clients →").clicked() { app.to_open.push("clients".into()); }
         });
         card(ui, "Networks", |ui| {
             form_grid(ui, "nets", |ui| {

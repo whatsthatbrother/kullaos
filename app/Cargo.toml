@@ -1,6 +1,6 @@
 [package]
 name = "kullabox"
-version = "3.0.0"
+version = "3.1.0"
 edition = "2021"
 description = "KullaBox - Windows app for KullaBox routers (WinBox-style)"
 license = "GPL-2.0-only"
