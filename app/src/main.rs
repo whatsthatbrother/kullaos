@@ -47,6 +47,8 @@ pub struct App {
     status: String, status_ok: bool, status_t: Instant, pub to_open: Vec<String>,
     pub search: String, pub search_focus: bool, pub favs: Vec<String>,
     pub active: Option<u64>, show_pw: bool, pub counts: (u64, u64), pub pinned_tab: bool, tagged: bool,
+    /// the sub-menu open to the right of the menu (MikroTik style): its group and the row it opens from
+    pub flyout: Option<(String, egui::Rect)>,
 }
 
 fn recent_file() -> std::path::PathBuf { api::data_dir().join("recent.txt") }
@@ -84,7 +86,7 @@ impl App {
         App { tx, rx, addr, user, pass: String::new(), recent, connecting: false, err: String::new(), connected: false, identity: String::new(), mode: "router".into(),
             data: HashMap::new(), pending: HashSet::new(), wins: Vec::new(), next_id: 1, open_groups: og, focus: None,
             status: String::new(), status_ok: true, status_t: Instant::now(), to_open: Vec::new(),
-            search: String::new(), search_focus: false, favs: pages::load_favs(), active: None, show_pw: false, counts: (0, 0), pinned_tab: false, tagged: false }
+            search: String::new(), search_focus: false, favs: pages::load_favs(), active: None, show_pw: false, counts: (0, 0), pinned_tab: false, tagged: false, flyout: None }
     }
 
     pub fn job(&mut self, key: &str, f: impl FnOnce(&mut api::Client) -> Result<Value, String> + Send + 'static) {
@@ -198,6 +200,9 @@ impl eframe::App for App {
 
         // ---------------------------------------------------------------- title bar (the window has no Windows frame)
         egui::TopBottomPanel::top("top").frame(egui::Frame::new().inner_margin(egui::Margin { left: 12, right: 12, top: 10, bottom: 6 })).show_separator_line(false).show(ctx, |ui| {
+            // the drag area first: widgets added after it (the buttons) win the clicks
+            let whole = ui.max_rect();
+            drag_area(ui, whole);
             let fr = panel_frame().corner_radius(12).inner_margin(egui::Margin::symmetric(12, 7)).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     logo(ui, 24.0);
@@ -222,7 +227,7 @@ impl eframe::App for App {
                     });
                 });
             });
-            drag_area(ui, fr.response.rect);
+            let _ = fr;
         });
         if !self.connected { return; }
 
@@ -278,6 +283,7 @@ impl eframe::App for App {
                     ui.vertical_centered(|ui| ui.label(RichText::new("Right-click any page to pin ★").font(mono(11.0)).color(MUTED)));
                 });
             });
+        pages::flyout(self, ctx);
 
         // ---------------------------------------------------------------- the windows
         let area = egui::CentralPanel::default().frame(egui::Frame::new().inner_margin(egui::Margin { left: 6, right: 12, top: 4, bottom: 4 })).show(ctx, |ui| ui.max_rect()).inner;
@@ -364,7 +370,7 @@ impl App {
     fn connect_ui(&mut self, ctx: &egui::Context) {
         egui::CentralPanel::default().frame(egui::Frame::new()).show(ctx, |ui| {
             let full = ui.max_rect();
-            drag_area(ui, egui::Rect::from_min_max(full.min, egui::pos2(full.max.x, full.min.y + 30.0)));
+            drag_area(ui, egui::Rect::from_min_max(full.min, egui::pos2(full.max.x - 110.0, full.min.y + 30.0)));
             ui.horizontal(|ui| { ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| window_buttons(ui, true)); });
             let h = 470.0 + (self.recent.len().min(5) as f32) * 46.0;
             ui.add_space(((ui.available_height() - h) / 2.0).max(4.0));
@@ -503,7 +509,10 @@ impl App {
             let p: Vec<&str> = a.split('|').collect();
             if n == 2 && p.len() >= 3 { self.addr = p[0].into(); self.user = p[1].into(); self.pass = p[2].into(); self.go(); }
             if self.connected && n == 30 && p.len() == 4 {
-                for k in p[3].split(',') { if !k.is_empty() { self.open(k); } }
+                for k in p[3].split(',') {
+                    if let Some(g) = k.strip_prefix("fly:") { self.flyout = Some((g.to_string(), egui::Rect::from_min_size(egui::pos2(26.0, 410.0), egui::vec2(210.0, 28.0)))); }
+                    else if !k.is_empty() { self.open(k); }
+                }
                 self.open_groups.insert("Advanced Settings".into());
                 self.open_groups.insert("Network".into());
                 if let Some(t) = self.wins.iter_mut().find(|w| w.key == "terminal") { t.term.input = "help".into(); }

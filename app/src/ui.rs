@@ -88,23 +88,33 @@ pub fn style(ctx: &egui::Context) {
 }
 
 pub fn window_frame() -> egui::Frame {
-    egui::Frame::new().fill(CARD).stroke(Stroke::new(1.0, LINE)).corner_radius(CornerRadius::same(12))
-        .shadow(egui::epaint::Shadow { offset: [0, 10], blur: 30, spread: 0, color: rgba(40, 40, 50, 26) })
+    egui::Frame::new().fill(Color32::from_rgb(0xf8, 0xf8, 0xfa)).stroke(Stroke::new(1.0, LINE)).corner_radius(CornerRadius::same(12))
+        .shadow(egui::epaint::Shadow { offset: [0, 16], blur: 40, spread: 0, color: rgba(30, 30, 45, 40) })
         .inner_margin(egui::Margin::ZERO)
 }
 pub fn card_frame() -> egui::Frame {
-    egui::Frame::new().fill(Color32::WHITE).stroke(Stroke::new(1.0, LINE)).corner_radius(CornerRadius::same(10)).inner_margin(egui::Margin::same(14))
+    egui::Frame::new().fill(Color32::WHITE).stroke(Stroke::new(1.0, LINE)).corner_radius(CornerRadius::same(10)).inner_margin(egui::Margin::same(16))
+        .shadow(egui::epaint::Shadow { offset: [0, 2], blur: 8, spread: 0, color: rgba(30, 30, 40, 12) })
 }
 pub fn panel_frame() -> egui::Frame {
-    egui::Frame::new().fill(rgba(255, 255, 255, 232)).stroke(Stroke::new(1.0, LINE)).corner_radius(CornerRadius::same(14))
-        .shadow(egui::epaint::Shadow { offset: [0, 6], blur: 22, spread: 0, color: rgba(40, 40, 50, 18) })
+    egui::Frame::new().fill(Color32::WHITE).stroke(Stroke::new(1.0, LINE)).corner_radius(CornerRadius::same(14))
+        .shadow(egui::epaint::Shadow { offset: [0, 10], blur: 30, spread: 0, color: rgba(30, 30, 45, 26) })
 }
 /// a card with an uppercase title, as in the design
 pub fn card(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
     card_frame().show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-            if !title.is_empty() { ui.label(caps(title)); ui.add_space(6.0); }
+            if !title.is_empty() {
+                ui.horizontal(|ui| {
+                    let (r, _) = ui.allocate_exact_size(vec2(3.0, 12.0), egui::Sense::hover());
+                    ui.painter().rect_filled(r, CornerRadius::same(1), ORANGE_DK);
+                    ui.label(caps(title));
+                });
+                let y = ui.cursor().top() + 4.0;
+                ui.painter().hline(ui.max_rect().x_range(), y, Stroke::new(1.0, Color32::from_rgb(0xee, 0xef, 0xf1)));
+                ui.add_space(12.0);
+            }
             add(ui);
         });
     });
@@ -234,8 +244,21 @@ pub fn text_in(ui: &mut egui::Ui, v: &mut String, hint: &str, pass: bool) -> egu
 }
 pub fn combo(ui: &mut egui::Ui, id: impl std::hash::Hash, v: &mut String, opts: &[(String, String)]) {
     let cur = opts.iter().find(|o| &o.0 == v).map(|o| o.1.clone()).unwrap_or_else(|| v.clone());
-    egui::ComboBox::from_id_salt(id).selected_text(cur).width(280.0).show_ui(ui, |ui| {
-        for (k, l) in opts { ui.selectable_value(v, k.clone(), l); }
+    let pid = ui.make_persistent_id(id);
+    let (r, resp) = ui.allocate_exact_size(vec2(282.0, 32.0), egui::Sense::click());
+    let open = ui.memory(|m| m.is_popup_open(pid));
+    let p = ui.painter();
+    p.rect_filled(r, CornerRadius::same(6), Color32::WHITE);
+    p.rect_stroke(r, CornerRadius::same(6), Stroke::new(1.0, if open || resp.hovered() { ORANGE } else { Color32::from_rgb(0xd9, 0xdb, 0xdf) }), egui::StrokeKind::Inside);
+    p.text(r.left_center() + vec2(10.0, 0.0), egui::Align2::LEFT_CENTER, &cur, mono(13.0), INK);
+    p.text(r.right_center() - vec2(12.0, 0.0), egui::Align2::CENTER_CENTER, "▾", mono(12.0), MUTED);
+    if resp.clicked() { ui.memory_mut(|m| m.toggle_popup(pid)); }
+    egui::popup::popup_below_widget(ui, pid, &resp, egui::PopupCloseBehavior::CloseOnClick, |ui| {
+        ui.set_min_width(270.0);
+        for (k, l) in opts {
+            let sel = k == v;
+            if ui.add(egui::Button::new(RichText::new(l).font(if sel { bold(13.0) } else { mono(13.0) }).color(if sel { ORANGE_DK } else { INK })).frame(false).min_size(vec2(266.0, 26.0))).clicked() { *v = k.clone(); }
+        }
     });
 }
 

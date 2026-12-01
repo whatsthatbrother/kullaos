@@ -155,18 +155,78 @@ fn row(app: &mut App, ui: &mut egui::Ui, k: &str, text: &str, indent: f32, color
         }
     });
 }
-/// a group row: orange with ▾ when open, gray with › when closed
+/// a group row: opens its sub-menu to the right (orange while that sub-menu is open)
 fn group_row(app: &mut App, ui: &mut egui::Ui, t: &str, indent: f32) {
-    let is = app.open_groups.contains(t);
+    let is = app.flyout.as_ref().map(|f| f.0 == t).unwrap_or(false);
     let w = ui.available_width();
-    let (r, resp) = ui.allocate_exact_size(egui::vec2(w, 28.0), egui::Sense::click());
+    let (r, resp) = ui.allocate_exact_size(egui::vec2(w, 30.0), egui::Sense::click());
     let p = ui.painter();
     let box_r = egui::Rect::from_min_max(egui::pos2(r.left() + indent, r.top() + 1.0), egui::pos2(r.right(), r.bottom() - 1.0));
-    if resp.hovered() { p.rect_filled(box_r, 6, SEL_BG); ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
+    if is { p.rect_filled(box_r, 6, Color32::from_rgb(0xff, 0xee, 0xe8)); } else if resp.hovered() { p.rect_filled(box_r, 6, SEL_BG); }
+    if resp.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
     let col = if is { ORANGE_DK } else { Color32::from_rgb(0x3c, 0x40, 0x46) };
     p.text(egui::pos2(box_r.left() + 10.0, box_r.center().y), egui::Align2::LEFT_CENTER, t, if is { bold(13.0) } else { mono(13.0) }, col);
-    p.text(egui::pos2(box_r.right() - 10.0, box_r.center().y), egui::Align2::RIGHT_CENTER, if is { "▾" } else { "›" }, mono(13.0), col);
-    if resp.clicked() { if is { app.open_groups.remove(t); } else { app.open_groups.insert(t.to_string()); } }
+    p.text(egui::pos2(box_r.right() - 10.0, box_r.center().y), egui::Align2::RIGHT_CENTER, "›", bold(15.0), col);
+    if resp.clicked() || (resp.hovered() && app.flyout.is_some() && !is) {
+        app.flyout = if is && resp.clicked() { None } else { Some((t.to_string(), box_r)) };
+    }
+}
+/// a closed top section (Advanced Settings ›): a click unfolds it in the menu
+fn top_row(app: &mut App, ui: &mut egui::Ui, t: &str) {
+    let (r, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 30.0), egui::Sense::click());
+    let p = ui.painter();
+    if resp.hovered() { p.rect_filled(r, 6, SEL_BG); ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
+    let c = Color32::from_rgb(0x3c, 0x40, 0x46);
+    p.text(egui::pos2(r.left() + 10.0, r.center().y), egui::Align2::LEFT_CENTER, t, mono(13.0), c);
+    p.text(egui::pos2(r.right() - 10.0, r.center().y), egui::Align2::RIGHT_CENTER, "›", bold(15.0), c);
+    if resp.clicked() { app.open_groups.insert(t.to_string()); }
+}
+fn find_group<'a>(n: &'a [Node], name: &str) -> Option<&'a [Node]> {
+    for x in n {
+        if let Group(g, _, c) = x { if *g == name { return Some(c); } if let Some(r) = find_group(c, name) { return Some(r); } }
+    }
+    None
+}
+/// the sub-menu to the right of the menu: a white panel with its title and its pages
+pub fn flyout(app: &mut App, ctx: &egui::Context) {
+    let Some((g, row_r)) = app.flyout.clone() else { return };
+    let t = tree();
+    let Some(children) = find_group(&t, &g) else { app.flyout = None; return };
+    let pos = egui::pos2(row_r.right() + 18.0, row_r.top() - 10.0);
+    let area = egui::Area::new(egui::Id::new("flyout")).order(egui::Order::Foreground).fixed_pos(pos).show(ctx, |ui| {
+        egui::Frame::new().fill(Color32::WHITE).stroke(egui::Stroke::new(1.0, LINE)).corner_radius(12)
+            .shadow(egui::epaint::Shadow { offset: [0, 14], blur: 36, spread: 0, color: rgba(30, 30, 45, 46) })
+            .inner_margin(egui::Margin::symmetric(8, 10)).show(ui, |ui| {
+                ui.set_width(236.0);
+                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.horizontal(|ui| {
+                    ui.add_space(6.0);
+                    let (r, _) = ui.allocate_exact_size(egui::vec2(3.0, 12.0), egui::Sense::hover());
+                    ui.painter().rect_filled(r, 1, ORANGE_DK);
+                    ui.label(caps(&g));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(RichText::new(format!("{}", children.len())).font(mono(11.0)).color(MUTED)));
+                });
+                let y = ui.cursor().top() + 3.0;
+                ui.painter().hline(ui.max_rect().x_range(), y, egui::Stroke::new(1.0, Color32::from_rgb(0xee, 0xef, 0xf1)));
+                ui.add_space(8.0);
+                for c in children {
+                    if let Leaf(k, tt, m) = c {
+                        let off = !m.is_empty() && !m.contains(&app.mode.as_str());
+                        let before = app.to_open.len();
+                        row(app, ui, k, tt, 0.0, None, off);
+                        if app.to_open.len() > before { app.flyout = None; }
+                    }
+                }
+            });
+    });
+    // a click anywhere else closes it
+    let click = ctx.input(|i| if i.pointer.any_click() { i.pointer.interact_pos() } else { None });
+    if let Some(p) = click { if !area.response.rect.contains(p) && !row_r.contains(p) { app.flyout = None; } }
+    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) { app.flyout = None; }
+    // the little arrow joining the row and the panel
+    let pnt = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("flyarrow")));
+    let tip = egui::pos2(row_r.right() + 10.0, row_r.center().y);
+    pnt.add(egui::Shape::convex_polygon(vec![tip, tip + egui::vec2(9.0, -7.0), tip + egui::vec2(9.0, 7.0)], Color32::WHITE, egui::Stroke::NONE));
 }
 
 pub fn menu(app: &mut App, ui: &mut egui::Ui) {
@@ -225,7 +285,7 @@ pub fn menu(app: &mut App, ui: &mut egui::Ui) {
                 if section(ui, g, Some("[-]")) { app.open_groups.remove(*g); }
                 menu_nodes(app, ui, c, 1);
             } else {
-                group_row(app, ui, g, 0.0);
+                top_row(app, ui, g);
             }
         }
     }
@@ -246,10 +306,7 @@ fn menu_nodes(app: &mut App, ui: &mut egui::Ui, nodes: &[Node], depth: usize) {
                     row(app, ui, k, t, indent, None, off);
                 }
             }
-            Group(t, _, c) => {
-                group_row(app, ui, t, indent);
-                if app.open_groups.contains(*t) { menu_nodes(app, ui, c, depth + 1); }
-            }
+            Group(t, _, _) => { group_row(app, ui, t, indent); }
         }
     }
 }
@@ -955,10 +1012,20 @@ fn terminal(app: &mut App, ui: &mut egui::Ui, w: &mut Win) {
         ui.set_min_size(ui.available_size());
         let h = ui.available_height() - 30.0;
         egui::ScrollArea::both().id_salt(("t", id)).max_height(h.max(60.0)).auto_shrink([false, false]).stick_to_bottom(true).show(ui, |ui| {
-            for (k, l) in &t.lines {
-                let c = match k { 1 => Color32::from_rgb(0xff, 0xb4, 0xa2), 2 => Color32::from_rgb(0xa8, 0x96, 0x8a), 3 => Color32::from_rgb(0xff, 0x9a, 0x52), 4 => Color32::from_rgb(0x7e, 0xe2, 0xa8), _ => Color32::from_rgb(0xf3, 0xe6, 0xda) };
-                ui.add(egui::Label::new(RichText::new(l).monospace().color(c)).wrap_mode(egui::TextWrapMode::Extend));
-            }
+            let text: String = t.lines.iter().map(|(_, l)| l.as_str()).collect::<Vec<_>>().join("\n");
+            let kinds: Vec<u8> = t.lines.iter().map(|(k, _)| *k).collect();
+            let mut layouter = |ui: &egui::Ui, s: &str, _w: f32| {
+                let mut job = egui::text::LayoutJob::default();
+                let n = s.split('\n').count();
+                for (i, line) in s.split('\n').enumerate() {
+                    let c = match kinds.get(i).copied().unwrap_or(0) { 1 => Color32::from_rgb(0xff, 0xb4, 0xa2), 2 => Color32::from_rgb(0x9a, 0x9e, 0xa6), 3 => Color32::from_rgb(0xff, 0x8a, 0x5c), 4 => Color32::from_rgb(0x7e, 0xe2, 0xa8), _ => Color32::from_rgb(0xec, 0xed, 0xef) };
+                    job.append(line, 0.0, egui::TextFormat { font_id: mono(13.0), color: c, ..Default::default() });
+                    if i + 1 < n { job.append("\n", 0.0, egui::TextFormat { font_id: mono(13.0), ..Default::default() }); }
+                }
+                ui.fonts(|f| f.layout_job(job))
+            };
+            let mut ro: &str = &text;
+            ui.add(egui::TextEdit::multiline(&mut ro).id_salt(("tout", id)).layouter(&mut layouter).frame(false).background_color(TERM_BG).desired_width(f32::INFINITY).font(mono(13.0)));
             if t.scroll { ui.scroll_to_cursor(Some(egui::Align::BOTTOM)); t.scroll = false; }
         });
         ui.horizontal(|ui| {
