@@ -4,7 +4,7 @@
 use crate::pages::{ip4, load_configs, sections_of, uci_apply};
 use crate::ui::*;
 use crate::{api, App, Win};
-use eframe::egui::{self, Color32, RichText};
+use eframe::egui::{self, CornerRadius, RichText};
 use serde_json::{json, Map, Value};
 
 fn get(c: &mut api::Client, cfg: &str) -> Map<String, Value> {
@@ -40,7 +40,7 @@ fn row_combo(ui: &mut egui::Ui, w: &mut Win, k: &str, l: &str, o: &[(&str, &str)
     let o: Vec<(String, String)> = o.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
     label(ui, l); combo(ui, (w.id, k), w.f.entry(k.into()).or_default(), &o); ui.end_row();
 }
-fn note(ui: &mut egui::Ui, t: &str) { ui.label(RichText::new(t).size(12.5).color(MUTED)); }
+fn note(ui: &mut egui::Ui, t: &str) { ui.label(RichText::new(t).size(12.5).color(muted())); }
 fn save_row(ui: &mut egui::Ui, t: &str) -> bool { let mut r = false; ui.horizontal(|ui| { ui.add_space(188.0); r = primary_btn(ui, t).clicked(); }); r }
 fn fv(w: &Win, k: &str) -> String { w.f.get(k).cloned().unwrap_or_default().trim().to_string() }
 fn bv(w: &Win, k: &str) -> bool { w.b.get(k).copied().unwrap_or(false) }
@@ -86,11 +86,11 @@ pub fn vlan(app: &mut App, ui: &mut egui::Ui, w: &mut Win) {
         ui.horizontal(|ui| {
             for (p, l) in ETH {
                 let up = st[p]["carrier"].as_bool().unwrap_or(false);
-                egui::Frame::new().fill(if up { Color32::from_rgb(0xe8, 0xf7, 0xee) } else { Color32::from_rgb(0xf4, 0xee, 0xe9) }).corner_radius(12)
-                    .stroke(egui::Stroke::new(1.0, if up { GOOD } else { LINE })).inner_margin(egui::Margin::symmetric(14, 8)).show(ui, |ui| {
+                egui::Frame::new().fill(if up { good_tint() } else { surface() }).corner_radius(CornerRadius::same(12))
+                    .stroke(egui::Stroke::new(1.0_f32, if up { GOOD } else { line() })).inner_margin(egui::Margin::symmetric(14, 8)).show(ui, |ui| {
                         ui.set_width(80.0);
                         ui.label(RichText::new(l).strong());
-                        ui.label(RichText::new(if up { s(&st[p]["speed"]).replace('F', " Mbps") } else { "–".into() }).size(12.0).color(MUTED));
+                        ui.label(RichText::new(if up { s(&st[p]["speed"]).replace('F', " Mbps") } else { "–".into() }).size(12.0).color(muted()));
                     });
             }
         });
@@ -98,16 +98,16 @@ pub fn vlan(app: &mut App, ui: &mut egui::Ui, w: &mut Win) {
     card(ui, "VLANs", |ui| {
         let all: Vec<(&str, &str)> = ETH.iter().chain(WIFI.iter()).cloned().collect();
         egui::Grid::new(("vg", w.id)).striped(true).spacing([10.0, 8.0]).show(ui, |ui| {
-            ui.label(RichText::new("VLAN").strong().color(MUTED));
-            for (_, l) in &all { ui.label(RichText::new(*l).strong().color(MUTED)); }
+            ui.label(RichText::new("VLAN").strong().color(muted()));
+            for (_, l) in &all { ui.label(RichText::new(*l).strong().color(muted())); }
             ui.end_row();
             for vid in &vids {
                 ui.label(RichText::new(format!("{vid} · {}", w.f.get(&format!("v:{vid}")).cloned().unwrap_or_default())).strong());
                 for (p, _) in &all {
-                    if *p == "wan" && wan_locked { ui.label(RichText::new("internet").size(12.0).color(MUTED)); continue; }
+                    if *p == "wan" && wan_locked { ui.label(RichText::new("internet").size(12.0).color(muted())); continue; }
                     let k = format!("p:{vid}:{p}");
                     let cur = w.f.get(&k).cloned().unwrap_or_default();
-                    let (t, col) = match cur.as_str() { "u" => ("untagged", ORANGE_DK), "t" => ("tagged", BLUE), _ => ("–", MUTED) };
+                    let (t, col) = match cur.as_str() { "u" => ("untagged", ORANGE_DK), "t" => ("tagged", BLUE), _ => ("–", muted()) };
                     if ui.add(egui::Button::new(RichText::new(t).color(col)).min_size(egui::vec2(86.0, 26.0))).clicked() {
                         let wifi = p.starts_with("default_radio");
                         let next = match cur.as_str() { "" => "u", "u" if !wifi => "t", _ => "" };
@@ -254,7 +254,10 @@ pub fn ipv6(app: &mut App, ui: &mut egui::Ui, w: &mut Win) {
                     if let Some((n, z)) = by_type(&fw, "zone").into_iter().find(|(_, z)| s(&z["name"]) == "wan") { let mut l = as_list(&z["network"]); if !l.iter().any(|x| x == "kb46") { l.push("kb46".into()); set(c, "firewall", &n, json!({ "network": l }))?; } }
                     m = "dynamic".into();
                 } else if has46 { del(c, "network", "kb46")?; }
-                if m == "static" { set(c, "network", "wan6", json!({ "disabled": "0", "proto": "static", "ip6addr": [a], "ip6gw": g, "ip6prefix": if p.is_empty() { vec![] } else { vec![p] } }))?; }
+                if m == "static" {
+                    set(c, "network", "wan6", json!({ "disabled": "0", "proto": "static", "ip6addr": [a], "ip6gw": g }))?;
+                    c.set_list("network", "wan6", "ip6prefix", &if p.is_empty() { vec![] } else { vec![p] })?;
+                }
                 else { set(c, "network", "wan6", json!({ "disabled": if m == "off" { "1" } else { "0" }, "proto": "dhcpv6", "kb_pass": if pass { "1" } else { "0" } }))?; }
                 set(c, "dhcp", "lan", match m.as_str() { "relay" => json!({ "ra": "relay", "dhcpv6": "relay", "ndp": "relay" }), "off" => json!({ "ra": "disabled", "dhcpv6": "disabled" }), _ => json!({ "ra": "server", "dhcpv6": "server" }) })?;
                 let rel = json!({ "interface": "wan6", "master": "1", "ra": "relay", "dhcpv6": "relay", "ndp": "relay" });
@@ -341,7 +344,9 @@ pub fn qos(app: &mut App, ui: &mut egui::Ui, w: &mut Win) {
             let rules = if l.is_empty() { String::new() } else { format!("chain kb_qos {{\n\ttype filter hook forward priority filter - 5; policy accept;\n{}\n}}", body.join("\n")) };
             let r = c.call("kullabox", "nftSet", json!({ "name": "qos", "rules": rules }))?;
             if r["result"].as_bool() != Some(true) { return Err(s(&r["error"])); }
-            kb_set(c, "qos", json!({ "rules": l.iter().map(|x| x.join("|")).collect::<Vec<_>>() }))?;
+            if !get(c, "kullabox").contains_key("qos") { add(c, "kullabox", "kullabox", json!({}), Some("qos"))?; }
+            let encoded: Vec<String> = l.iter().map(|x| x.join("|")).collect();
+            c.set_list("kullabox", "qos", "rules", &encoded)?;
             uci_apply(c)
         });
     };

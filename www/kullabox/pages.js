@@ -199,7 +199,7 @@ async function portsSummary() {
     <div class="row"><button class="btn ghost" data-sub-go="vlan">Ndrysho VLAN-et dhe portat</button></div>`;
 }
 async function pStatus() {
-  const [board, info, ifs, mm] = await Promise.all([K.call('system', 'board'), K.call('system', 'info'), K.call('network.interface', 'dump'), Promise.resolve({})]);
+  const [board, info, ifs] = await Promise.all([K.call('system', 'board'), K.call('system', 'info'), K.call('network.interface', 'dump')]);
   const I = n => (ifs.interface || []).find(i => i.interface === n) || {};
   const wan = I('wan'), lan = I('lan');
   const a4 = i => (i['ipv4-address'] || [])[0]; const gw = i => ((i.route || []).find(r => r.target === '0.0.0.0') || {}).nexthop;
@@ -207,7 +207,41 @@ async function pStatus() {
   const mem = info.memory || {}; const used = mem.total ? Math.round(100 * (mem.total - mem.available) / mem.total) : 0;
   let hosts = {}; try { hosts = (await K.plugin('hosts')).hosts || {}; } catch (e) { /* plugin missing */ }
   let about = {}; try { about = await K.plugin('about'); } catch (e) { /* plugin missing */ }
-  return `<h2>Gjendja e sistemit</h2>${await panelHtml()}<div class="grid">
+  const port = RT.includes(mode) ? 'wan' : 'br-lan';
+  clearInterval(window.__trafficT);
+  window.__trafficHist = window.__trafficHist || [];
+  let prevSample = null;
+  const paintTraffic = async () => {
+    const svg = document.querySelector('#tspark'); if (!svg) { clearInterval(window.__trafficT); return; }
+    try {
+      const dev = await K.call('network.device', 'status', { name: port });
+      const st = dev.statistics || {};
+      const rx = +(st.rx_bytes || 0), tx = +(st.tx_bytes || 0), now = Date.now();
+      if (prevSample && now > prevSample.t) {
+        const dt = Math.max(0.5, (now - prevSample.t) / 1000);
+        const dn = Math.max(0, (rx - prevSample.rx) * 8 / dt / 1e6);
+        const upv = Math.max(0, (tx - prevSample.tx) * 8 / dt / 1e6);
+        window.__trafficHist.push([dn, upv]);
+        if (window.__trafficHist.length > 36) window.__trafficHist.shift();
+        const dlEl = document.querySelector('#tdn'), ulEl = document.querySelector('#tup');
+        if (dlEl) dlEl.textContent = `↓ ${dn.toFixed(2)} Mbps`;
+        if (ulEl) ulEl.textContent = `↑ ${upv.toFixed(2)} Mbps`;
+      }
+      prevSample = { rx, tx, t: now };
+      const pts = window.__trafficHist;
+      if (pts.length >= 2) {
+        const maxV = Math.max(1, ...pts.flat());
+        const mk = idx => pts.map((p, i) => `${(i / (pts.length - 1) * 600).toFixed(1)},${(74 - (p[idx] / maxV) * 64).toFixed(1)}`).join(' ');
+        svg.innerHTML = `<line x1="0" y1="20" x2="600" y2="20" class="sp-grid"/><line x1="0" y1="47" x2="600" y2="47" class="sp-grid"/><polyline fill="none" stroke="#3b82f6" stroke-width="2.2" points="${mk(0)}"/><polyline fill="none" stroke="#ff3d00" stroke-width="2.2" points="${mk(1)}"/>`;
+      }
+    } catch (e) { /* keep */ }
+  };
+  setTimeout(paintTraffic, 80);
+  window.__trafficT = setInterval(paintTraffic, 3000);
+  return `<h2>Gjendja e sistemit</h2>${await panelHtml()}
+  <div class="card" style="margin-bottom:14px"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h4>Trafiku në kohë reale (${esc(port)})</h4><div class="row" style="gap:12px;font-family:var(--f-mono);font-size:12.5px;font-weight:700"><span id="tdn" style="color:#3b82f6">↓ –</span><span id="tup" style="color:#ff3d00">↑ –</span></div></div>
+  <svg id="tspark" viewBox="0 0 600 80" class="spark" preserveAspectRatio="none"><text x="300" y="44" text-anchor="middle" fill="currentColor" opacity="0.45" font-size="12">…</text></svg></div>
+  <div class="grid">
   ${RT.includes(mode) ? `<div class="card"><h4>Interneti (WAN)</h4><dl class="kv"><dt>Gjendja</dt><dd><span class="pill ${wan.up ? 'ok' : 'offp'}">${wan.up ? 'Lidhur' : 'Pa lidhje'}</span></dd>
     <dt>Lloji</dt><dd>${esc(wan.proto || '–')}</dd><dt>IP</dt><dd>${a4(wan) ? `${a4(wan).address}/${a4(wan).mask}` : '–'}</dd><dt>Gateway</dt><dd>${esc(gw(wan) || '–')}</dd>
     <dt>DNS</dt><dd>${esc((wan['dns-server'] || []).join(', ') || '–')}</dd></dl></div>` : ''}
@@ -231,15 +265,26 @@ async function pWireless() {
         const on = $('#sc').checked, w = await K.get('wireless'), s0 = w.default_radio0 || {};
         if (kb.wifi) await K.set('kullabox', 'wifi', { smart: on ? '1' : '0' }); else await K.add('kullabox', 'kullabox', { smart: on ? '1' : '0' }, 'wifi');
         for (const s of ['default_radio0', 'default_radio1']) await K.set('wireless', s, { ieee80211k: on ? '1' : '0', bss_transition: on ? '1' : '0' });
-        if (on) await K.set('wireless', 'default_radio1', { ssid: s0.ssid, encryption: s0.encryption, key: s0.key || '' });
-        if (on) await K.set('wireless', 'default_radio1', Object.fromEntries(SHARED.map(k => [k, s0[k] || (k === 'key' ? '' : '0')])));
+        const syncShared = async () => {
+          const w = await K.get('wireless'), s0 = w.default_radio0 || {};
+          const vals = Object.fromEntries(SHARED.filter(k => !(k === 'key' && s0.encryption === 'none')).map(k => [k, s0[k] || (k === 'key' ? '' : '0')]));
+          await K.set('wireless', 'default_radio1', vals);
+          if (s0.encryption === 'none') await K.del('wireless', 'default_radio1', 'key').catch(() => {});
+        };
+        if (on) await syncShared();
         await K.apply(); setTimeout(render, 600);
       }, 'Smart Connect u zbatua');
       $('#sc').onchange = () => { $('#sc').nextElementSibling.textContent = tr($('#sc').checked ? 'Ndezur' : 'Fikur'); };
       // with Smart Connect the 5G network follows the 2.4G one
       $('#save').onclick = () => run(async () => {
         await a.save();
-        if (smart) { const w = await K.get('wireless'), s0 = w.default_radio0 || {}; await K.set('wireless', 'default_radio1', Object.fromEntries(SHARED.map(k => [k, s0[k] || (k === 'key' ? '' : '0')]))); await K.apply(); }
+        if (smart) {
+          const w = await K.get('wireless'), s0 = w.default_radio0 || {};
+          const vals = Object.fromEntries(SHARED.filter(k => !(k === 'key' && s0.encryption === 'none')).map(k => [k, s0[k] || (k === 'key' ? '' : '0')]));
+          await K.set('wireless', 'default_radio1', vals);
+          if (s0.encryption === 'none') await K.del('wireless', 'default_radio1', 'key').catch(() => {});
+          await K.apply();
+        }
       }, smart ? 'Wi-Fi u ruajt për të dy brezat' : 'Wi-Fi 2.4G u ruajt');
       $('#save2').onclick = () => run(() => b.save(), 'Wi-Fi 5G u ruajt');
     } };
@@ -270,21 +315,26 @@ async function pVlan() {
   const wanLocked = RT.includes(mode);
   const cell = (v, p) => { if (p === 'wan' && wanLocked) return '<span class="note">interneti</span>'; const s = (v.ports || {})[p] || ''; return `<button class="cell ${s}" data-v="${v.vid}" data-p="${p}">${s === 'u' ? 'pa tag' : s === 't' ? 'me tag' : '–'}</button>`; };
   window._vl = V;
+  const renderRows = () => {
+    const tb = document.querySelector('.mx');
+    if (!tb) return;
+    tb.innerHTML = `<tr><th>VLAN</th>${P.map(p => `<th>${esc(p.label)}</th>`).join('')}</tr>${V.map(v => `<tr><td><b>${v.vid}</b> · ${esc(v.name || '')}</td>${P.map(p => `<td>${cell(v, p.name)}</td>`).join('')}</tr>`).join('')}`;
+    tb.querySelectorAll('[data-v]').forEach(b => b.onclick = () => {
+      const v = window._vl.find(x => String(x.vid) === b.dataset.v), p = b.dataset.p, wifi = p.startsWith('wifi');
+      const s = (v.ports[p] || ''), n = s === '' ? 'u' : (s === 'u' && !wifi ? 't' : '');
+      if (n === 'u') window._vl.forEach(o => { if (o !== v && o.ports[p] === 'u') o.ports[p] = ''; });
+      v.ports[p] = n;
+      document.querySelectorAll(`[data-p="${p}"]`).forEach(o => { const ov = window._vl.find(x => String(x.vid) === o.dataset.v); const os = ov.ports[p] || ''; o.className = `cell ${os}`; o.textContent = os === 'u' ? 'pa tag' : os === 't' ? 'me tag' : '–'; });
+    });
+  };
   return { html: `<h2>VLAN dhe portat <span class="pill newp">e re</span></h2>
     <div class="ports">${P.map(p => `<div class="port${p.up ? '' : ' down'}"><b>${esc(p.label)}</b><span class="led"></span>${esc(p.speed || (p.up ? 'lidhur' : '–'))}</div>`).join('')}</div>
-    <div class="card"><div class="scroll"><table class="mx"><tr><th>VLAN</th>${P.map(p => `<th>${esc(p.label)}</th>`).join('')}</tr>
-    ${V.map(v => `<tr><td><b>${v.vid}</b> · ${esc(v.name || '')}</td>${P.map(p => `<td>${cell(v, p.name)}</td>`).join('')}</tr>`).join('')}</table></div>
+    <div class="card"><div class="scroll"><table class="mx"></table></div>
     <div class="row" style="margin-top:14px"><input id="nid" type="number" min="2" max="4094" placeholder="ID p.sh. 30" style="max-width:130px"><input id="nname" placeholder="Emri" style="max-width:200px"><button class="btn ghost" id="addv">Shto VLAN</button><button class="btn" id="savev">Ruaj dhe zbato</button></div>
     <p class="note">– → pa tag → me tag. Wi-Fi s'mund të jetë „me tag".${wanLocked ? ' Në mënyrën ruter porta WAN është për internetin dhe nuk hyn në VLAN.' : ''} Zbatohet me kthim automatik pas 90 s nëse faqja s'e konfirmon.</p></div>`,
     bind: () => {
-      document.querySelectorAll('[data-v]').forEach(b => b.onclick = () => {
-        const v = window._vl.find(x => String(x.vid) === b.dataset.v), p = b.dataset.p, wifi = p.startsWith('wifi');
-        const s = (v.ports[p] || ''), n = s === '' ? 'u' : (s === 'u' && !wifi ? 't' : '');
-        if (n === 'u') window._vl.forEach(o => { if (o !== v && o.ports[p] === 'u') o.ports[p] = ''; });
-        v.ports[p] = n; b.className = `cell ${n}`; b.textContent = n === 'u' ? 'pa tag' : n === 't' ? 'me tag' : '–';
-        document.querySelectorAll(`[data-p="${p}"]`).forEach(o => { const ov = window._vl.find(x => String(x.vid) === o.dataset.v); const os = ov.ports[p] || ''; o.className = `cell ${os}`; o.textContent = os === 'u' ? 'pa tag' : os === 't' ? 'me tag' : '–'; });
-      });
-      $('#addv').onclick = () => { const id = +$('#nid').value; if (!(id >= 2 && id <= 4094) || window._vl.some(v => v.vid === id)) { toast('Jep një ID 2–4094 që s\'ekziston'); return; } window._vl.push({ vid: id, name: $('#nname').value.trim(), ports: {} }); go('avancuara', 'vlan'); };
+      renderRows();
+      $('#addv').onclick = () => { const id = +$('#nid').value; if (!(id >= 2 && id <= 4094) || window._vl.some(v => v.vid === id)) { toast('Jep një ID 2–4094 që s\'ekziston'); return; } window._vl.push({ vid: id, name: $('#nname').value.trim(), ports: {} }); $('#nid').value = ''; $('#nname').value = ''; renderRows(); };
       $('#savev').onclick = () => run(async () => { await vlanSet(window._vl); await K.apply(true); }, 'VLAN-et u zbatuan dhe u konfirmuan');
     } };
 }
@@ -392,7 +442,7 @@ async function pSsids() {
     } };
 }
 async function pVpn() {
-  const sv = await wgServerGet();
+  const [sv, cl] = await Promise.all([wgServerGet(), wgClientGet()]);
   let ep = ''; try { const d = await K.call('network.interface', 'dump'); const w = (d.interface || []).find(i => i.interface === 'wan'); ep = ((w || {})['ipv4-address'] || [{}])[0].address || ''; } catch (e) { /* no wan */ }
   return { html: `<h2>VPN</h2><div class="grid">
     <div class="card"><h4>Serveri WireGuard</h4><div class="form">
@@ -403,11 +453,11 @@ async function pVpn() {
       <div class="row" style="margin-top:10px"><input id="pn" placeholder="Emri p.sh. Telefoni" style="max-width:180px"><input id="pe" value="${esc(ep)}" placeholder="IP publike ose domeni DDNS" style="max-width:220px"><button class="btn ghost" id="padd">Shto klient</button></div>
       <pre id="pconf" hidden></pre><p class="note" id="pnote" hidden>Ruaje tani: çelësi privat i klientit s'ruhet në pajisje dhe s'shfaqet më. Fute te aplikacioni WireGuard (Import from file / tekst).</p></div>
     <div class="card"><h4>Klienti WireGuard</h4><div class="form">
-      <label>Ndezur</label><div>${chk('co', false)}</div><label for="cpriv">Çelësi privat</label><div><input id="cpriv" type="password"></div>
-      <label for="caddr">Adresa</label><div><input id="caddr" placeholder="10.8.0.2/32"></div><label for="cpub">Çelësi publik i serverit</label><div><input id="cpub"></div>
-      <label for="cep">Serveri</label><div><input id="cep" placeholder="vpn.shembull.com:51820"></div>
-      <label>Gjithë trafiku përmes VPN</label><div>${chk('call', true, 'Po')}</div>
-      <label>VPN kill switch</label><div>${chk('ckill', false, 'Po')}<div class="note">Kur VPN-i bie, pajisjet e LAN-it mbeten pa internet në vend që të dalin pa VPN.</div></div>
+      <label>Ndezur</label><div>${chk('co', cl.on)}</div><label for="cpriv">Çelësi privat</label><div><input id="cpriv" type="password" placeholder="bosh = mbaje të vjetrin"></div>
+      <label for="caddr">Adresa</label><div><input id="caddr" value="${esc(cl.address)}" placeholder="10.8.0.2/32"></div><label for="cpub">Çelësi publik i serverit</label><div><input id="cpub" value="${esc(cl.pub)}"></div>
+      <label for="cep">Serveri</label><div><input id="cep" value="${esc(cl.endpoint)}" placeholder="vpn.shembull.com:51820"></div>
+      <label>Gjithë trafiku përmes VPN</label><div>${chk('call', cl.all, 'Po')}</div>
+      <label>VPN kill switch</label><div>${chk('ckill', cl.kill, 'Po')}<div class="note">Kur VPN-i bie, pajisjet e LAN-it mbeten pa internet në vend që të dalin pa VPN.</div></div>
       <span></span><div><button class="btn" id="csave">Ruaj dhe zbato</button></div></div>
       <p class="note">OpenVPN, L2TP, PPTP, ZeroTier dhe IPSec: te „Serverët VPN", „Klientët VPN", „ZeroTier" dhe „IPSec".</p></div></div>`,
     bind: () => {
@@ -436,7 +486,7 @@ async function pBackup() {
         const r = await fetch('/cgi-bin/cgi-backup', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ sessionid: K.sid }) });
         if (!r.ok) throw new Error(`Backup-i dështoi (${r.status})`);
         const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob());
-        a.download = `kullabox-backup-${new Date().toISOString().slice(0, 10)}.tar.gz`; a.click();
+        a.download = `kullaos-backup-${new Date().toISOString().slice(0, 10)}.tar.gz`; a.click();
       }, 'Backup-i u shkarkua');
       $('#rs').onclick = () => run(async () => {
         const f = $('#rf').files[0]; if (!f) throw new Error('Zgjidh skedarin e backup-it');
@@ -444,6 +494,13 @@ async function pBackup() {
         const r = await K.plugin('restore'); if (!r.result) throw new Error('Backup-i s\'u pranua: ' + (r.error || ''));
       }, 'Cilësimet u rikthyen; pajisja po riniset');
     } };
+}
+function verNewer(latest, current) {
+  const p = s => (String(s || '').match(/\d+/g) || []).map(Number);
+  const a = p(latest), b = p(current), n = Math.max(a.length, b.length);
+  if (!a.length) return false;
+  for (let i = 0; i < n; i++) { const d = (a[i] || 0) - (b[i] || 0); if (d !== 0) return d > 0; }
+  return false;
 }
 async function pFirmware() {
   const ab = await K.plugin('about').catch(() => ({}));
@@ -468,7 +525,7 @@ async function pFirmware() {
         keepOff = true; $('#fk').checked = false; $('#fkp').hidden = true;
       }, null);
       K.plugin('changelog').then(c => {
-        $('#cl').innerHTML = c.releases?.length ? c.releases.slice(0, 1).map(x => `<div class="cl"><b>${esc(x.name)}</b> <span class="note">${esc(x.date)}</span><div>${esc(x.notes).replace(/\n/g, '<br>')}</div></div>`).join('')
+        $('#cl').innerHTML = c.releases?.length ? c.releases.slice(0, 5).map(x => `<div class="cl"><b>${esc(x.name)}</b> <span class="note">${esc(x.date)}</span><div>${esc(x.notes).replace(/\n/g, '<br>')}</div></div>`).join('')
           : `<p class="note">${esc(tr("Ndryshimet s'u lexuan") + (c.error ? ': ' + c.error : ''))}</p>`;
       }).catch(e => { $('#cl').innerHTML = `<p class="note">${esc(e.message)}</p>`; });
       $('#uc').onclick = () => run(async () => {
@@ -479,7 +536,7 @@ async function pFirmware() {
           const d = await K.plugin('updateDiag').catch(e => ({ error: e.message }));
           $('#fo').textContent = $('#fo').textContent.replace('Diagnosis…', 'Diagnosis:\n' + Object.entries(d).map(([k, v]) => `${k}: ${v}`).join('\n'));
           return; }
-        const newer = r.latest && r.latest !== r.current;
+        const newer = verNewer(r.latest, r.current);
         $('#wn').hidden = !newer; $('#fo').hidden = newer;
         if (newer) $('#wn').innerHTML = `<div class="wn-tag">${esc(tr('Çfarë ka të re'))}</div><div class="wn-title">${esc(r.latest)}</div>${r.notes ? `<ul>${r.notes.split(/\n|;\s*/).filter(x => x.trim()).map(x => `<li>${esc(x.trim().replace(/\.$/, ''))}</li>`).join('')}</ul>` : ''}`;
         else $('#fo').textContent = tr(`Je në versionin më të ri (${r.current}).`);
@@ -561,10 +618,19 @@ async function render() {
     if (r.bind) r.bind();
   } catch (e) { m.innerHTML = `<div class="card"><p>S'u lexua: ${esc(e.message)}</p></div>`; }
 }
+function applyTheme(t) {
+  const dark = t === 'dark';
+  document.documentElement.classList.toggle('dark', dark);
+  try { localStorage.setItem('kb_theme', dark ? 'dark' : 'light'); } catch (e) {}
+  const b = $('#themebtn'); if (b) b.textContent = dark ? 'LIGHT' : 'DARK';
+}
+applyTheme((() => { try { return localStorage.getItem('kb_theme') || 'light'; } catch (e) { return 'light'; } })());
+const tb = $('#themebtn'); if (tb) tb.onclick = () => applyTheme(document.documentElement.classList.contains('dark') ? 'light' : 'dark');
+
 window.showLogin = function () {
   document.body.classList.remove('boot'); $('#updwrap').hidden = true; sessionStorageSet('kb_upd', '');
   $('#tabs').innerHTML = ''; $('#logout').hidden = true;
-  $('#main').innerHTML = `<div class="card login"><h2>Hyrja</h2><div class="form" style="grid-template-columns:1fr"><label for="u">Përdoruesi</label><input id="u" value="root"><label for="pw">Fjalëkalimi</label><input id="pw" type="password"><button class="btn" id="go">Hyr</button><div class="err" id="lerr"></div></div></div>`;
+  $('#main').innerHTML = `<div class="card login"><div class="login-head"><span class="ldot"></span><span>CONNECT // KULLAOS</span></div><div class="row" style="gap:12px;margin-bottom:16px"><img src="kulla.svg" alt="" width="38" height="38" style="border-radius:10px"><div><h2 style="margin:0;font-size:20px">Hyrja</h2><div class="note" style="margin:2px 0 0">KullaOS Web Console</div></div></div><div class="form" style="grid-template-columns:1fr"><label for="u">Përdoruesi</label><input id="u" value="root"><label for="pw">Fjalëkalimi</label><input id="pw" type="password" autocomplete="current-password"><button class="btn" id="go" style="margin-top:6px">Hyr</button><div class="err" id="lerr"></div></div></div>`;
   const doLogin = async () => { try { await K.login($('#u').value, $('#pw').value); await start(); } catch (e) { $('#lerr').textContent = e.message; } };
   $('#go').onclick = doLogin; $('#pw').onkeydown = e => { if (e.key === 'Enter') doLogin(); };
 };
@@ -582,7 +648,7 @@ async function updateBanner() {
   let r = null;
   try { r = JSON.parse(sessionStorageGet('kb_upd') || 'null'); } catch (e) { r = null; }
   if (!r) { try { r = await K.plugin('updateCheck'); sessionStorageSet('kb_upd', JSON.stringify(r)); } catch (e) { return; } }
-  if (!r || r.error || !r.latest || r.latest === r.current) { $('#updwrap').hidden = true; return; }
+  if (!r || r.error || !verNewer(r.latest, r.current)) { $('#updwrap').hidden = true; return; }
   $('#updbar').innerHTML = `<span class="upd-dot"></span><div class="upd-txt"><b>${esc(tr('Ka përditësim të ri'))}</b> <span>${esc(r.latest)}</span><small>${esc(tr('Versioni yt'))}: ${esc(r.current)}</small></div>
     <button class="btn" id="updgo">${esc(tr('Përditëso tani'))}</button><button class="upd-x" id="updx" aria-label="${esc(tr('Mbyll'))}">×</button>`;
   $('#updwrap').hidden = false;

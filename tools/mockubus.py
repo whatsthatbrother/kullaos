@@ -147,12 +147,19 @@ def call(sid, obj, method, p):
             {"interface": "wan", "up": True, "proto": view("network")["wan"].get("proto"), "ipv4-address": [{"address": "192.168.0.10", "mask": 24}],
              "route": [{"target": "0.0.0.0", "mask": 0, "nexthop": "192.168.0.1"}], "dns-server": ["192.168.0.1"]}]}]
     if obj == "network.device" and method == "status":
+        dt = max(1, int(time.time() * 2))
+        rx_live = 123456789 + dt * 420000
+        tx_live = 2345678 + dt * 110000
         if not p.get("name"):
-            return [0, {n: {"carrier": n in ("wan", "lan1"), "speed": "1000F" if n in ("wan", "lan1") else "-1F", "statistics": {"rx_bytes": 123456789, "tx_bytes": 2345678}} for n in ("wan", "lan1", "lan2", "lan3", "br-lan")}]
+            return [0, {n: {"carrier": n in ("wan", "lan1"), "speed": "1000F" if n in ("wan", "lan1") else "-1F", "statistics": {"rx_bytes": rx_live, "tx_bytes": tx_live}} for n in ("wan", "lan1", "lan2", "lan3", "br-lan")}]
         up = p.get("name") in ("wan", "lan1")
-        return [0, {"carrier": up, "speed": "1000F" if up else "-1F"}]
+        return [0, {"carrier": up, "speed": "1000F" if up else "-1F", "statistics": {"rx_bytes": rx_live, "tx_bytes": tx_live}}]
     if obj == "iwinfo" and method == "devices":
         return [0, {"devices": ["phy0-ap0", "phy1-ap0"]}]
+    if obj == "iwinfo" and method == "assoclist":
+        if "phy1" in p.get("device", ""):
+            return [0, {"results": [{"mac": "AA:BB:CC:00:00:01", "signal": -52, "connected_time": 5400}]}]
+        return [0, {"results": [{"mac": "AA:BB:CC:00:00:02", "signal": -61, "connected_time": 600}]}]
     if obj.startswith("hostapd.") and method == "get_clients":
         if obj.endswith("phy1-ap0"):
             return [0, {"clients": {"AA:BB:CC:00:00:01": {"signal": -52, "he": True, "rate": {"rx": 576000, "tx": 864000}, "bytes": {"rx": 52428800, "tx": 1073741824}, "connected_time": 5400}}}]
@@ -170,13 +177,13 @@ def call(sid, obj, method, p):
         return [0, {"AA:BB:CC:00:00:01": {"ipaddrs": ["192.168.1.100"], "name": "pajisja-1"}, "AA:BB:CC:00:00:02": {"ipaddrs": ["192.168.1.101"]}}]
     if obj == "kullabox":
         if method == "about":
-            return [0, {"version": "KullaBox 1.0", "base": "25.12.6"}]
+            return [0, {"version": "KullaOS 1.32", "base": "25.12.6"}]
         if method == "hosts":
             return [0, {"hosts": {"aa:bb:cc:00:00:01": {"ip": "192.168.1.100", "name": "pajisja-1"}, "aa:bb:cc:00:00:02": {"ip": "192.168.1.101", "name": ""}}}]
         if method == "setPassword":
             return [0, {"result": 8 <= len(p.get("password", "")) <= 64}]
         if method == "firmwareCheck":
-            return [0, {"valid": True, "size": 11010326, "output": ""}]
+            return [0, {"valid": True, "size": 12845334, "output": ""}]
         if method == "term":
             c = (p.get("cmd") or "").strip()
             if c == "help":
@@ -191,7 +198,9 @@ def call(sid, obj, method, p):
         if method == "changelog":
             return [0, {"releases": [{"name": "KullaBox 1.13", "date": "2026-11-29", "notes": "Online updates through api.github.com."}, {"name": "KullaBox 1.12", "date": "2026-11-29", "notes": "Update diagnosis."}]}]
         if method == "updateCheck":
-            return [0, {"current": "KullaBox 1.6", "latest": "KullaBox 1.7", "notes": "test"}]
+            return [0, {"current": "KullaOS 1.32", "latest": "KullaOS 1.32", "notes": "All systems nominal"}]
+        if method == "updateDiag":
+            return [0, {"api.github.com": "ok", "example.com": "ok", "http 1.1.1.1": "ok"}]
         if method == "updateDownload":
             return [0, {"valid": True, "size": 12845334, "version": "KullaBox 1.7"}]
         if method in ("upgrade", "restore"):
@@ -208,7 +217,7 @@ def call(sid, obj, method, p):
         if method == "nftGet":
             return [0, {"rules": NFT.get(p.get("name"), "")}]
         if method == "ovpnClients":
-            return [0, {"clients": OVPN, "fingerprint": "AA:BB"}]
+            return [0, {"clients": OVPN, "fingerprint": "AA:BB", "port": "1194", "proto": "udp", "subnet": "10.8.0.0"}]
         if method == "ovpnClient":
             OVPN.append(p["name"]); return [0, {"result": True, "ovpn": "client remote %s 1194" % p["endpoint"]}]
         if method == "ovpnRemove":
@@ -236,6 +245,11 @@ class H(http.server.SimpleHTTPRequestHandler):
         super().__init__(*a, directory=ROOT, **k)
 
     def do_POST(self):
+        if self.path == "/cgi-bin/cgi-upload":
+            n = int(self.headers.get("Content-Length", 0))
+            _ = self.rfile.read(n)
+            b = json.dumps({"size": n}).encode()
+            self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b); return
         if self.path != "/ubus":
             self.send_error(404); return
         req = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")

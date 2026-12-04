@@ -71,26 +71,59 @@ impl Client {
     }
 
     fn post(&self, body: &str) -> Result<Value, String> {
-        let (code, b) = self.http("/ubus", "application/json", body.as_bytes())?;
+        let (code, b) = self.http("/ubus", "application/json", body.as_bytes(), 60)?;
         if !(200..300).contains(&code) { return Err(format!("HTTP {code}")); }
         serde_json::from_slice(&b).map_err(|e| format!("bad answer: {e}"))
     }
 
     /// files to and from the router through cgi-io (backup download, file upload), with this session's rights
     pub fn cgi(&self, path: &str, ctype: &str, body: &[u8]) -> Result<Vec<u8>, String> {
-        let (code, b) = self.http(path, ctype, body)?;
-        if !(200..300).contains(&code) { return Err(format!("HTTP {code}")); }
+        let (code, b) = self.http(path, ctype, body, 180)?;
+        if !(200..300).contains(&code) {
+            let detail = String::from_utf8_lossy(&b).trim().chars().take(160).collect::<String>();
+            return Err(if detail.is_empty() { format!("HTTP {code}") } else { format!("HTTP {code}: {detail}") });
+        }
         Ok(b)
     }
 
+    /// Upload a binary file via `/cgi-bin/cgi-upload`, renewing the rpcd session once on HTTP 403.
+    pub fn upload(&mut self, remote_path: &str, file_name: &str, data: &[u8]) -> Result<(), String> {
+        let bd = "----KullaBoxUpload7MA4YWxk";
+        let mut body = Vec::with_capacity(data.len() + 512);
+        let build_body = |sid: &str, buf: &mut Vec<u8>| {
+            buf.clear();
+            for (k, v) in [("sessionid", sid), ("filename", remote_path)] {
+                buf.extend_from_slice(format!("--{bd}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n").as_bytes());
+            }
+            buf.extend_from_slice(format!("--{bd}\r\nContent-Disposition: form-data; name=\"filedata\"; filename=\"{file_name}\"\r\nContent-Type: application/octet-stream\r\n\r\n").as_bytes());
+            buf.extend_from_slice(data);
+            buf.extend_from_slice(format!("\r\n--{bd}--\r\n").as_bytes());
+        };
+        let ctype = format!("multipart/form-data; boundary={bd}");
+        build_body(&self.sid, &mut body);
+        let (mut code, mut b) = self.http("/cgi-bin/cgi-upload", &ctype, &body, 180)?;
+        if code == 403 && !self.pass.is_empty() {
+            let (u, p) = (self.user.clone(), self.pass.clone());
+            self.login(&u, &p)?;
+            build_body(&self.sid, &mut body);
+            (code, b) = self.http("/cgi-bin/cgi-upload", &ctype, &body, 180)?;
+        }
+        if !(200..300).contains(&code) {
+            let detail = String::from_utf8_lossy(&b).trim().chars().take(160).collect::<String>();
+            return Err(if detail.is_empty() { format!("Upload failed (HTTP {code})") } else { format!("Upload failed (HTTP {code}): {detail}") });
+        }
+        Ok(())
+    }
+
     /// one HTTP POST: (status, body)
-    fn http(&self, path: &str, ctype: &str, body: &[u8]) -> Result<(u16, Vec<u8>), String> {
+    fn http(&self, path: &str, ctype: &str, body: &[u8], timeout_secs: u64) -> Result<(u16, Vec<u8>), String> {
         let port = if self.plain { 80 } else { 443 };
         let host_port = if self.addr.contains(':') { self.addr.clone() } else { format!("{}:{port}", self.addr) };
         let host = host_port.rsplit_once(':').map(|x| x.0).unwrap_or(&host_port).to_string();
         let sa = host_port.to_socket_addrs().map_err(|e| format!("{}: {e}", self.addr))?.next().ok_or("no address")?;
         let tcp = TcpStream::connect_timeout(&sa, Duration::from_secs(5)).map_err(|e| format!("cannot connect to {}: {e}", self.addr))?;
-        tcp.set_read_timeout(Some(Duration::from_secs(60))).ok();
+        tcp.set_read_timeout(Some(Duration::from_secs(timeout_secs))).ok();
+        tcp.set_write_timeout(Some(Duration::from_secs(timeout_secs))).ok();
         let mut req = format!("POST {path} HTTP/1.1\r\nHost: {host}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).into_bytes();
         req.extend_from_slice(body);
         let mut resp = Vec::new();
@@ -167,6 +200,36 @@ impl Client {
         let v = self.post(&json!({ "jsonrpc": "2.0", "id": 1, "method": "list", "params": [self.sid, pat] }).to_string())?;
         Ok(v["result"].as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default())
     }
+
+    /// Set a UCI list option safely on OpenWrt 25: deletes the option when empty (OpenWrt rejects `[]` with error 2).
+    pub fn set_list(&mut self, cfg: &str, sec: &str, opt: &str, vals: &[String]) -> Result<(), String> {
+        if vals.is_empty() {
+            let _ = self.call("uci", "delete", json!({ "config": cfg, "section": sec, "option": opt }));
+            Ok(())
+        } else {
+            self.call("uci", "set", json!({ "config": cfg, "section": sec, "values": { opt: vals } })).map(|_| ())
+        }
+    }
+}
+
+/// Save a generated file (e.g. .ovpn, .conf, diagnostic report) into the user's Downloads folder.
+pub fn save_download(name: &str, text: &str) -> String {
+    let dir = std::env::var("USERPROFILE").map(|p| std::path::PathBuf::from(p).join("Downloads")).unwrap_or_else(|_| std::env::temp_dir());
+    let p = dir.join(name);
+    let _ = std::fs::write(&p, text);
+    p.display().to_string()
+}
+
+/// Windows native file picker via PowerShell STA dialog.
+pub fn pick_file(filter: &str) -> Option<String> {
+    let f = filter.replace('\'', "''");
+    let ps = format!("Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Filter = '{f}'; if ($d.ShowDialog() -eq 'OK') {{ $d.FileName }}");
+    let mut cmd = std::process::Command::new("powershell");
+    cmd.args(["-NoProfile", "-STA", "-Command", &ps]);
+    #[cfg(windows)] { use std::os::windows::process::CommandExt; cmd.creation_flags(0x0800_0000); }
+    let o = cmd.output().ok()?;
+    let p = String::from_utf8_lossy(&o.stdout).trim().to_string();
+    (!p.is_empty()).then_some(p)
 }
 
 fn unchunk(b: &[u8]) -> Vec<u8> {

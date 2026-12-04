@@ -127,17 +127,16 @@ const methods = {
 			return { current: trim(readfile('/etc/kullabox_version') || ''), latest: j.version, file: j.file, sha256: j.sha256, notes: j.notes };
 		}
 	},
-	// why the router can't reach the update server: a few HTTPS targets, then GitHub again without TCP timestamps
+	// why the router can't reach the update server: reliable targets + GitHub again without TCP timestamps
 	updateDiag: {
 		call: function() {
 			const t = (u) => { const r = sh(`uclient-fetch -T 8 -O /dev/null ${u} 2>&1`); return r.code == 0 ? 'ok' : (trim(r.output) ? substr(pop(split(trim(r.output), '\n')), 0, 60) : 'exit ' + r.code); };
 			const out = {};
-			out['github.com'] = t('https://github.com/');
 			out['api.github.com'] = t('https://api.github.com/');
-			out['objects.githubusercontent.com'] = t('https://objects.githubusercontent.com/');
-			out['cdn.jsdelivr.net'] = t('https://cdn.jsdelivr.net/');
-			out['1.1.1.1'] = t('https://1.1.1.1/');
-			out['http github.com'] = t('http://github.com/');
+			out['release-assets.githubusercontent.com'] = t('https://release-assets.githubusercontent.com/');
+			out['github.com'] = t('https://github.com/');
+			out['example.com'] = t('https://example.com/');
+			out['http 1.1.1.1'] = t('http://1.1.1.1/');
 			const ts = trim(readfile('/proc/sys/net/ipv4/tcp_timestamps') || '');
 			writefile('/proc/sys/net/ipv4/tcp_timestamps', '0');
 			out['github.com no-timestamps'] = t('https://github.com/');
@@ -351,7 +350,8 @@ const methods = {
 		call: function() {
 			const out = [];
 			for (let f in split(trim(sh('ls /etc/openvpn/kb 2>/dev/null').output), '\n')) { const m = match(f, /^client-(.+)\.crt$/); if (m) push(out, m[1]); }
-			return { clients: out, fingerprint: stat('/etc/openvpn/kb/server.crt') ? fp('/etc/openvpn/kb/server.crt') : '' };
+			const set = split(trim(readfile('/etc/openvpn/kb/settings') || '1194 udp 10.8.0.0'), ' ');
+			return { clients: out, fingerprint: stat('/etc/openvpn/kb/server.crt') ? fp('/etc/openvpn/kb/server.crt') : '', port: set[0] || '1194', proto: set[1] || 'udp', subnet: set[2] || '10.8.0.0' };
 		}
 	},
 	ovpnRemove: {

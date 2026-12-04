@@ -98,7 +98,7 @@ async function modeSet(m) {
   // in WISP the Wi-Fi uplink is the internet: it joins the wan zone of the firewall
   const fw = await K.get('firewall');
   const wz = byType(fw, 'zone').find(z => z.name === 'wan');
-  if (wz) { const n = asList(wz.network).filter(x => x !== 'wwan'); if (m === 'wisp') n.push('wwan'); await K.set('firewall', wz['.name'], { network: n }); }
+  if (wz) { const n = asList(wz.network).filter(x => x !== 'wwan'); if (m === 'wisp') n.push('wwan'); await K.setList('firewall', wz['.name'], 'network', n); }
 }
 async function uplinkGet() {
   const wl = await K.get('wireless');
@@ -231,10 +231,18 @@ async function wgPeerAdd(name, endpoint) {
   const conf = `[Interface]\nPrivateKey = ${k.priv}\nAddress = ${base}.${n}/24\nDNS = ${sv.ip}\n\n[Peer]\nPublicKey = ${await wgPub(sv.priv)}\nEndpoint = ${endpoint}:${sv.port}\nAllowedIPs = 0.0.0.0/0\nPersistentKeepalive = 25\n`;
   return conf;
 }
+async function wgClientGet() {
+  const [net, fw] = await Promise.all([K.get('network'), K.get('firewall')]);
+  const c = net.wgc || {}, p = byType(net, 'wireguard_wgc')[0] || {};
+  const f = byType(fw, 'forwarding').find(x => x.src === 'lan' && x.dest === 'wan');
+  const ep = p.endpoint_host ? (p.endpoint_port ? `${p.endpoint_host}:${p.endpoint_port}` : p.endpoint_host) : '';
+  return { on: !!net.wgc && c.disabled !== '1', address: asList(c.addresses)[0] || '', pub: p.public_key || '', endpoint: ep, all: p.route_allowed_ips !== '0', kill: !!(f && f.enabled === '0') };
+}
 async function wgClientSet(o) {
   const net = await K.get('network');
-  for (const f of ['priv', 'pub', 'endpoint', 'address']) if (!o[f]) throw new Error('Plotëso të gjitha fushat e klientit');
-  const iv = { proto: 'wireguard', private_key: o.priv, addresses: [o.address], disabled: o.on ? '0' : '1' };
+  const priv = o.priv || (net.wgc && net.wgc.private_key) || '';
+  if (!priv || !o.pub || !o.endpoint || !o.address) throw new Error('Plotëso të gjitha fushat e klientit');
+  const iv = { proto: 'wireguard', private_key: priv, addresses: [o.address], disabled: o.on ? '0' : '1' };
   if (net.wgc) await K.set('network', 'wgc', iv); else await K.add('network', 'interface', iv, 'wgc');
   for (const p of byType(net, 'wireguard_wgc')) await K.del('network', p['.name']);
   const [host, port = '51820'] = o.endpoint.split(':');
@@ -245,7 +253,7 @@ async function wgClientSet(o) {
 async function vpnZone(itf, kill) {
   const fw = await K.get('firewall');
   const wz = byType(fw, 'zone').find(z => z.name === 'wan');
-  if (wz && asList(wz.network).includes(itf)) await K.set('firewall', wz['.name'], { network: asList(wz.network).filter(x => x !== itf) });
+  if (wz && asList(wz.network).includes(itf)) await K.setList('firewall', wz['.name'], 'network', asList(wz.network).filter(x => x !== itf));
   const vz = byType(fw, 'zone').find(z => z.name === 'vpn');
   if (vz) { if (!asList(vz.network).includes(itf)) await K.set('firewall', vz['.name'], { network: [...asList(vz.network), itf] }); }
   else { await K.add('firewall', 'zone', { name: 'vpn', network: [itf], input: 'REJECT', output: 'ACCEPT', forward: 'REJECT', masq: '1', mtu_fix: '1' }); await K.add('firewall', 'forwarding', { src: 'lan', dest: 'vpn' }); }

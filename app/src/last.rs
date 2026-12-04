@@ -4,7 +4,7 @@ use crate::net::apply_safe;
 use crate::pages::{load_configs, mode_name, sections_of, uci_apply};
 use crate::ui::*;
 use crate::{api, App, Win};
-use eframe::egui::{self, Color32, RichText};
+use eframe::egui::{self, Color32, CornerRadius, RichText};
 use serde_json::{json, Map, Value};
 
 fn get(c: &mut api::Client, cfg: &str) -> Map<String, Value> {
@@ -17,7 +17,7 @@ fn add_named(c: &mut api::Client, cfg: &str, typ: &str, name: &str, vals: Value)
     c.call("uci", "add", json!({ "config": cfg, "type": typ, "name": name }))?; set(c, cfg, name, vals)
 }
 fn as_list(v: &Value) -> Vec<String> { match v { Value::Array(a) => a.iter().map(s).collect(), Value::String(x) if !x.is_empty() => x.split_whitespace().map(str::to_string).collect(), _ => vec![] } }
-fn note(ui: &mut egui::Ui, t: &str) { ui.label(RichText::new(t).size(12.5).color(MUTED)); }
+fn note(ui: &mut egui::Ui, t: &str) { ui.label(RichText::new(t).size(12.5).color(muted())); }
 fn save_row(ui: &mut egui::Ui, t: &str) -> bool { let mut r = false; ui.horizontal(|ui| { ui.add_space(188.0); r = primary_btn(ui, t).clicked(); }); r }
 fn fv(w: &Win, k: &str) -> String { w.f.get(k).cloned().unwrap_or_default().trim().to_string() }
 fn bv(w: &Win, k: &str) -> bool { w.b.get(k).copied().unwrap_or(false) }
@@ -36,20 +36,20 @@ const MODES: [(&str, &str); 5] = [
 fn mode_pic(ui: &mut egui::Ui, m: &str, col: Color32) {
     let (r, _) = ui.allocate_exact_size(egui::vec2(150.0, 46.0), egui::Sense::hover());
     let p = ui.painter();
-    let st = egui::Stroke::new(2.0, col);
+    let st = egui::Stroke::new(2.0_f32, col);
     let y = r.center().y;
     let x0 = r.left() + 14.0;
     if m == "router" || m == "wisp" { p.circle_stroke(egui::pos2(x0, y), 11.0, st); p.line_segment([egui::pos2(x0 - 11.0, y), egui::pos2(x0 + 11.0, y)], st); }
-    else { p.rect_stroke(egui::Rect::from_center_size(egui::pos2(x0, y), egui::vec2(24.0, 14.0)), 3.0, st, egui::StrokeKind::Middle); }
+    else { p.rect_stroke(egui::Rect::from_center_size(egui::pos2(x0, y), egui::vec2(24.0, 14.0)), CornerRadius::same(3), st, egui::StrokeKind::Middle); }
     let wifi_in = m == "wisp" || m == "ext" || m == "client";
     let (a, b) = (x0 + 16.0, r.left() + 62.0);
     if wifi_in { let mut x = a; while x < b { p.line_segment([egui::pos2(x, y), egui::pos2((x + 3.0).min(b), y)], st); x += 6.0; } } else { p.line_segment([egui::pos2(a, y), egui::pos2(b, y)], st); }
     let dev = egui::Rect::from_center_size(egui::pos2(r.left() + 78.0, y + 3.0), egui::vec2(30.0, 16.0));
-    p.rect_filled(dev, 4.0, col);
+    p.rect_filled(dev, CornerRadius::same(4), col);
     let wifi_out = m != "client";
     let (c, d) = (r.left() + 95.0, r.left() + 124.0);
     if wifi_out { let mut x = c; while x < d { p.line_segment([egui::pos2(x, y), egui::pos2((x + 3.0).min(d), y)], st); x += 6.0; } } else { p.line_segment([egui::pos2(c, y), egui::pos2(d, y)], st); }
-    p.rect_stroke(egui::Rect::from_center_size(egui::pos2(r.left() + 136.0, y), egui::vec2(18.0, 14.0)), 2.0, st, egui::StrokeKind::Middle);
+    p.rect_stroke(egui::Rect::from_center_size(egui::pos2(r.left() + 136.0, y), egui::vec2(18.0, 14.0)), CornerRadius::same(2), st, egui::StrokeKind::Middle);
 }
 pub fn mode(app: &mut App, ui: &mut egui::Ui, w: &mut Win) {
     if !w.loaded { w.f.insert("m".into(), app.mode.clone()); w.loaded = true; }
@@ -58,17 +58,18 @@ pub fn mode(app: &mut App, ui: &mut egui::Ui, w: &mut Win) {
             for (k, d) in MODES {
                 let cur = app.mode == k;
                 let sel = fv(w, "m") == k;
-                let fill = if sel { Color32::from_rgb(0xff, 0xec, 0xdc) } else { Color32::WHITE };
-                let stroke = if cur { egui::Stroke::new(2.0, BLUE) } else if sel { egui::Stroke::new(2.0, ORANGE_DK) } else { egui::Stroke::new(1.0, LINE) };
-                let r = egui::Frame::new().fill(fill).stroke(stroke).corner_radius(14).inner_margin(12).show(ui, |ui| {
+                let fill = if cur { rgba(59, 130, 246, 24) } else if sel { hover_tint() } else { card_bg() };
+                let stroke = if cur { egui::Stroke::new(2.0_f32, BLUE) } else if sel { egui::Stroke::new(2.0_f32, ORANGE_DK) } else { egui::Stroke::new(1.0_f32, line()) };
+                let r = egui::Frame::new().fill(fill).stroke(stroke).corner_radius(CornerRadius::same(12)).inner_margin(12).show(ui, |ui| {
                     ui.set_width(170.0); ui.set_height(150.0);
                     ui.vertical(|ui| {
                         if cur { pill(ui, "Current", BLUE); } else { ui.add_space(22.0); }
                         mode_pic(ui, k, if cur { BLUE } else { ORANGE_DK });
-                        ui.label(RichText::new(mode_name(k)).strong().color(if cur { BLUE } else { INK }));
-                        ui.label(RichText::new(d).size(12.0).color(MUTED));
+                        ui.label(RichText::new(mode_name(k)).strong().color(if cur { BLUE } else { ink() }));
+                        ui.label(RichText::new(d).size(12.0).color(muted()));
                     });
                 }).response.interact(egui::Sense::click());
+                if r.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
                 if r.clicked() { w.f.insert("m".into(), k.into()); }
             }
         });
@@ -118,7 +119,7 @@ fn mode_set(c: &mut api::Client, m: &str) -> Result<(), String> {
     if let Some((n, z)) = by_type(&fw, "zone").into_iter().find(|(_, z)| s(&z["name"]) == "wan") {
         let mut l: Vec<String> = as_list(&z["network"]).into_iter().filter(|x| x != "wwan").collect();
         if m == "wisp" { l.push("wwan".into()); }
-        set(c, "firewall", &n, json!({ "network": l }))?;
+        c.set_list("firewall", &n, "network", &l)?;
     }
     Ok(())
 }
@@ -159,7 +160,7 @@ pub fn scan(app: &mut App, ui: &mut egui::Ui, w: &mut Win) {
                 });
             }
         });
-        ui.horizontal(|ui| { ui.label(RichText::new("Network password").color(MUTED)); text_in(ui, w.f.entry("pw".into()).or_default(), "", true); });
+        ui.horizontal(|ui| { ui.label(RichText::new("Network password").color(muted())); text_in(ui, w.f.entry("pw".into()).or_default(), "", true); });
         match app.get(&skey).cloned() {
             Some(Err(e)) => err(ui, &e),
             Some(Ok(Value::Array(l))) => {
@@ -224,25 +225,27 @@ pub fn parental(app: &mut App, ui: &mut egui::Ui, w: &mut Win) {
                 if !hhmm(&f) || !hhmm(&t) { app.say("Time must be HH:MM", false); return; }
                 let ds: Vec<String> = DAYS.iter().filter(|(k, _)| bv(w, &format!("d_{k}"))).map(|(k, _)| k.to_string()).collect();
                 if ds.is_empty() { app.say("Pick at least one day", false); return; }
-                let wd = if ds.len() == 7 { vec![] } else { ds };
                 let name = format!("KB-PC {}", if n.is_empty() { m.clone() } else { n });
                 // blocked outside the allowed hours: from "until" to "from" (fw4 handles the wrap past midnight)
                 app.job("w:Parental profile", move |c| {
-                    c.call("uci", "add", json!({ "config": "firewall", "type": "rule", "values": { "name": name, "src": "lan", "dest": "wan", "src_mac": m, "start_time": format!("{t}:00"), "stop_time": format!("{f}:00"), "weekdays": wd, "target": "REJECT" } }))?;
+                    let mut rv = json!({ "name": name, "src": "lan", "dest": "wan", "src_mac": m, "start_time": format!("{t}:00"), "stop_time": format!("{f}:00"), "target": "REJECT" });
+                    if ds.len() < 7 { rv["weekdays"] = json!(ds); }
+                    c.call("uci", "add", json!({ "config": "firewall", "type": "rule", "values": rv }))?;
                     uci_apply(c)
                 });
             }
         });
         card(&mut cols[1], "Web filter", |ui| {
             note(ui, "Blocked domains for the whole network (e.g. tiktok.com), one per line.");
-            egui::Frame::new().fill(Color32::WHITE).stroke(egui::Stroke::new(1.0, LINE)).corner_radius(10).inner_margin(8).show(ui, |ui| {
+            egui::Frame::new().fill(card_bg()).stroke(egui::Stroke::new(1.0_f32, input_border())).corner_radius(CornerRadius::same(8)).inner_margin(8).show(ui, |ui| {
                 ui.add(egui::TextEdit::multiline(w.f.entry("words".into()).or_default()).frame(false).desired_rows(8).desired_width(f32::INFINITY));
             });
             if ui.horizontal(|ui| primary_btn(ui, "Save filter").clicked()).inner {
                 let l: Vec<String> = w.f["words"].split(|c: char| c.is_whitespace() || c == ',').map(|x| x.trim().to_lowercase())
                     .filter(|x| !x.is_empty() && x.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')).collect();
                 app.job("w:Web filter", move |c| {
-                    if get(c, "kullabox").contains_key("parental") { set(c, "kullabox", "parental", json!({ "words": l }))?; } else { add_named(c, "kullabox", "kullabox", "parental", json!({ "words": l }))?; }
+                    if !get(c, "kullabox").contains_key("parental") { add_named(c, "kullabox", "kullabox", "parental", json!({}))?; }
+                    c.set_list("kullabox", "parental", "words", &l)?;
                     crate::sys::domains_apply(c)?;
                     uci_apply(c)
                 });
@@ -273,7 +276,7 @@ pub fn portal(app: &mut App, ui: &mut egui::Ui, w: &mut Win) {
         note(ui, "For the guest network: guests first see the page and press \"Continue\". Turn on the guest network first.");
         if save_row(ui, "Save & Apply") {
             let on = bv(w, "on");
-            let t = if fv(w, "t").is_empty() { "KullaBox".into() } else { fv(w, "t") };
+            let t = if fv(w, "t").is_empty() { "KullaOS".into() } else { fv(w, "t") };
             let to = fv(w, "to").parse::<u32>().unwrap_or(1440).max(1);
             let name = s0.clone().map(|x| x.0);
             app.job("w:Captive Portal", move |c| {
@@ -297,12 +300,27 @@ pub fn diagnosis(app: &mut App, ui: &mut egui::Ui, _w: &mut Win) {
         Ok(json!({ "net": ping, "wan": find("wan")["up"], "lan": find("lan")["up"], "wifi": wifi, "hosts": h["hosts"].as_object().map(|o| o.len()).unwrap_or(0) }))
     });
     card(ui, "", |ui| {
-        if ghost_btn(ui, "Run again").clicked() { app.data.remove("diag"); }
+        ui.horizontal(|ui| {
+            if ghost_btn(ui, "Run again").clicked() { app.data.remove("diag"); }
+            if primary_btn(ui, "Export Report").clicked() {
+                app.job("w:Report", |c| {
+                    let b = c.call("system", "board", json!({})).unwrap_or(Value::Null);
+                    let i = c.call("system", "info", json!({})).unwrap_or(Value::Null);
+                    let ab = c.call("kullabox", "about", json!({})).unwrap_or(Value::Null);
+                    let log = c.call("kullabox", "term", json!({ "cmd": "logread | tail -n 500", "cwd": "/root" })).map(|r| s(&r["output"])).unwrap_or_default();
+                    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+                    let txt = format!("KullaOS Diagnostic Report\nModel: {}\nVersion: {}\nUptime: {}s\n\nLog:\n{log}", s(&b["model"]), s(&ab["version"]), s(&i["uptime"]));
+                    let p = api::save_download(&format!("kullaos-report-{secs}.txt"), &txt);
+                    Ok(json!({ "path": p }))
+                });
+            }
+        });
+        ui.add_space(6.0);
         let Some(r) = app.get("diag").cloned() else { ui.spinner(); return };
         let v = match r { Ok(v) => v, Err(e) => { err(ui, &e); return } };
         let rt = ["router", "wisp"].contains(&app.mode.as_str());
         form_grid(ui, "dg", |ui| {
-            let mut row = |ui: &mut egui::Ui, l: &str, ok: bool, t: String| { label(ui, l); pill(ui, &t, if ok { GOOD } else { BAD }); ui.end_row(); };
+            let row = |ui: &mut egui::Ui, l: &str, ok: bool, t: String| { label(ui, l); pill(ui, &t, if ok { GOOD } else { BAD }); ui.end_row(); };
             let net = v["net"].as_bool().unwrap_or(false);
             row(ui, "Internet", net, if net { "OK".into() } else { "No connection".into() });
             let wan = v["wan"].as_bool().unwrap_or(false);

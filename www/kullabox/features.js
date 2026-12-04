@@ -38,10 +38,17 @@ const FEAT = {
           if (hhmm(f) || hhmm(t)) throw new Error('Ora duhet HH:MM');
           if (!ds.length) throw new Error('Zgjidh të paktën një ditë');
           // blocked outside the allowed hours: from "deri" until "nga" (fw4 handles the wrap past midnight)
-          await K.add('firewall', 'rule', { name: `KB-PC ${$('#pn').value.trim() || m}`, src: 'lan', dest: 'wan', src_mac: m, start_time: `${t}:00`, stop_time: `${f}:00`, weekdays: ds.length === 7 ? [] : ds, target: 'REJECT' });
+          const rv = { name: `KB-PC ${$('#pn').value.trim() || m}`, src: 'lan', dest: 'wan', src_mac: m, start_time: `${t}:00`, stop_time: `${f}:00`, target: 'REJECT' };
+          if (ds.length < 7) rv.weekdays = ds;
+          await K.add('firewall', 'rule', rv);
           await K.apply();
         }, 'Profili u shtua');
-        $('#pws').onclick = () => run(async () => { const w = $('#pw').value.split(/[\s,]+/).map(x => x.trim().toLowerCase()).filter(x => /^[a-z0-9.-]+$/.test(x)); await kbSet('parental', { words: w }); await domainsApply(); await K.apply(); }, 'Filtri u ruajt');
+        $('#pws').onclick = () => run(async () => {
+          const w = $('#pw').value.split(/[\s,]+/).map(x => x.trim().toLowerCase()).filter(x => /^[a-z0-9.-]+$/.test(x));
+          if (!(await kbSection('parental'))) await K.add('kullabox', 'kullabox', {}, 'parental');
+          await K.setList('kullabox', 'parental', 'words', w);
+          await domainsApply(); await K.apply();
+        }, 'Filtri u ruajt');
       } };
   },
   // ---------------- Domain filter (Cudy: Security > Domain Filter) ----------------
@@ -49,7 +56,12 @@ const FEAT = {
     const kb = await kbSection('domains');
     return { html: `<h2>Filtri i domeneve</h2><div class="card">${form([field('Ndezur', cb('de', kb && kb.enabled === '1')),
       field('Domenet e bllokuara', `<textarea id="dl" rows="7" style="max-width:360px">${esc(asList(kb && kb.list).join('\n'))}</textarea>`, 'Një për rresht. Bllokohen edhe nëndomenet (p.sh. example.com bllokon www.example.com).')])}</div>`,
-      bind: () => { $('#save').onclick = () => run(async () => { const l = $('#dl').value.split(/[\s,]+/).map(x => x.trim().toLowerCase()).filter(x => /^[a-z0-9.-]+$/.test(x)); await kbSet('domains', { enabled: $('#de').checked ? '1' : '0', list: l }); await domainsApply(); await K.apply(); }, 'Filtri i domeneve u ruajt'); } };
+      bind: () => { $('#save').onclick = () => run(async () => {
+        const l = $('#dl').value.split(/[\s,]+/).map(x => x.trim().toLowerCase()).filter(x => /^[a-z0-9.-]+$/.test(x));
+        await kbSet('domains', { enabled: $('#de').checked ? '1' : '0' });
+        await K.setList('kullabox', 'domains', 'list', l);
+        await domainsApply(); await K.apply();
+      }, 'Filtri i domeneve u ruajt'); } };
   },
   // ---------------- Wi-Fi schedule ----------------
   async wsch() {
@@ -107,7 +119,8 @@ const FEAT = {
         const save = async l => {
           const rules = l.length ? `chain kb_qos {\n\ttype filter hook forward priority filter - 5; policy accept;\n${l.map(x => `\tip daddr ${x.ip} limit rate over ${Math.round(x.d * 125)} kbytes/second drop\n\tip saddr ${x.ip} limit rate over ${Math.round(x.u * 125)} kbytes/second drop`).join('\n')}\n}` : '';
           const r = await K.plugin('nftSet', { name: 'qos', rules }); if (!r.result) throw new Error(r.error);
-          await kbSet('qos', { rules: l.map(x => [x.ip, x.d, x.u, x.c || ''].join('|')) }); await K.apply();
+          if (!(await kbSection('qos'))) await K.add('kullabox', 'kullabox', {}, 'qos');
+          await K.setList('kullabox', 'qos', 'rules', l.map(x => [x.ip, x.d, x.u, x.c || ''].join('|'))); await K.apply();
         };
         document.querySelectorAll('[data-q]').forEach(b => b.onclick = () => run(() => save(list.filter((_, i) => i !== +b.dataset.q)), 'Kufiri u hoq'));
         $('#qadd').onclick = () => run(async () => { const ip = $('#qi').value.trim(), d = +$('#qd').value, u = +$('#qu').value; if (ip4(ip)) throw new Error(ip4(ip)); if (!(d > 0 && u > 0)) throw new Error('Shpejtësitë duhet > 0'); await save([...list, { ip, d, u, c: $('#qc').value.trim().replace(/\|/g, '') }]); }, 'Kufiri u shtua');
@@ -136,7 +149,12 @@ const FEAT = {
           const f = await K.get('firewall'); const wz = byType(f, 'zone').find(z => z.name === 'wan'); if (wz && !asList(wz.network).includes('kb46')) await K.set('firewall', wz['.name'], { network: [...asList(wz.network), 'kb46'] });
           m = 'dynamic';
         } else if (net.kb46) await K.del('network', 'kb46');
-        if (m === 'static') { const a = $('#v6a').value.trim(), g = $('#v6g').value.trim(); if (!/^[0-9a-f:]+\/\d+$/i.test(a) || !/^[0-9a-f:]+$/i.test(g)) throw new Error('Adresa dhe gateway IPv6 duhen'); await K.set('network', 'wan6', { disabled: '0', proto: 'static', ip6addr: [a], ip6gw: g, ip6prefix: $('#v6p').value.trim() ? [$('#v6p').value.trim()] : [] }); }
+        if (m === 'static') {
+          const a = $('#v6a').value.trim(), g = $('#v6g').value.trim(), p6 = $('#v6p').value.trim();
+          if (!/^[0-9a-f:]+\/\d+$/i.test(a) || !/^[0-9a-f:]+$/i.test(g)) throw new Error('Adresa dhe gateway IPv6 duhen');
+          await K.set('network', 'wan6', { disabled: '0', proto: 'static', ip6addr: [a], ip6gw: g });
+          await K.setList('network', 'wan6', 'ip6prefix', p6 ? [p6] : []);
+        }
         else await K.set('network', 'wan6', { disabled: m === 'off' ? '1' : '0', proto: 'dhcpv6', kb_pass: pass ? '1' : '0' });
         await K.set('dhcp', 'lan', m === 'relay' ? { ra: 'relay', dhcpv6: 'relay', ndp: 'relay' } : m === 'off' ? { ra: 'disabled', dhcpv6: 'disabled' } : { ra: 'server', dhcpv6: 'server' });
         if (m === 'relay') { if (!dh.wan6) await K.add('dhcp', 'dhcp', { interface: 'wan6', master: '1', ra: 'relay', dhcpv6: 'relay', ndp: 'relay' }, 'wan6'); else await K.set('dhcp', 'wan6', { master: '1', ra: 'relay', dhcpv6: 'relay', ndp: 'relay' }); }
@@ -148,9 +166,10 @@ const FEAT = {
   async igmp() {
     const [net, ip] = await Promise.all([K.get('network'), K.get('igmpproxy').catch(() => ({}))]);
     const br = byType(net, 'device').find(d => d.name === 'br-lan') || {}; const px = byType(ip, 'igmpproxy')[0];
-    return { html: `<h2>IGMP</h2><div class="card">${form([field('IGMP snooping', cb('is', br.igmp_snooping === '1'), 'Multicast-i (p.sh. IPTV) shkon vetëm te portat që e kërkojnë.'), field('IGMP proxy', cb('ip', !!px && byType(ip, 'phyint').length > 0 && (px.kb_on !== '0')), 'Kalon multicast-in e ofruesit (IPTV) nga interneti te LAN-i.'), field('Versioni', sel('iv', [['', 'Pa kufizim'], ['2', 'v2'], ['3', 'v3']], br.multicast_querier || ''))])}</div>`,
+    return { html: `<h2>IGMP</h2><div class="card">${form([field('IGMP snooping', cb('is', br.igmp_snooping === '1'), 'Multicast-i (p.sh. IPTV) shkon vetëm te portat që e kërkojnë.'), field('IGMP proxy', cb('ip', !!px && byType(ip, 'phyint').length > 0 && (px.kb_on !== '0')), 'Kalon multicast-in e ofruesit (IPTV) nga interneti te LAN-i.'), field('Versioni', sel('iv', [['', 'Pa kufizim'], ['2', 'v2'], ['3', 'v3']], br.multicast_igmp_version || ''))])}</div>`,
       bind: () => { $('#save').onclick = () => run(async () => {
         await K.set('network', br['.name'], { igmp_snooping: $('#is').checked ? '1' : '0', ...($('#iv').value ? { multicast_igmp_version: $('#iv').value } : {}) });
+        if (!$('#iv').value) await K.del('network', br['.name'], 'multicast_igmp_version').catch(() => {});
         for (const s of Object.values(ip).filter(x => x['.type'] === 'phyint' || x['.type'] === 'igmpproxy')) await K.del('igmpproxy', s['.name']);
         if ($('#ip').checked) { await K.add('igmpproxy', 'igmpproxy', { quickleave: '1', kb_on: '1' }); await K.add('igmpproxy', 'phyint', { network: 'wan', zone: 'wan', direction: 'upstream', altnet: ['0.0.0.0/0'] }); await K.add('igmpproxy', 'phyint', { network: 'lan', zone: 'lan', direction: 'downstream' }); }
         await K.apply();
@@ -235,8 +254,24 @@ const FEAT = {
   },
   // ---------------- Devices (Cudy: System Status > Devices) ----------------
   async devices() {
-    const h = (await K.plugin('hosts')).hosts || {};
-    return card('Pajisjet e lidhura', `<div class="scroll"><table><tr><th>Emri</th><th>IP</th><th>MAC</th><th>Ndërfaqja</th></tr>${Object.entries(h).map(([m, x]) => `<tr><td>${esc(x.name || '–')}</td><td>${esc(x.ip || '')}</td><td>${esc(m)}</td><td>${esc(x.dev || '')}</td></tr>`).join('') || '<tr><td colspan="4" class="note">Asnjë pajisje.</td></tr>'}</table></div>`);
+    const [hR, kb, dh] = await Promise.all([K.plugin('hosts'), K.get('kullabox').catch(() => ({})), K.get('dhcp').catch(() => ({}))]);
+    const h = hR.hosts || {}, names = kb.names || {};
+    const pinned = new Set(byType(dh, 'host').flatMap(x => asList(x.mac).map(m => m.toLowerCase())));
+    return { html: `<h2>Pajisjet e lidhura</h2><div class="card"><div class="scroll"><table><tr><th>Emri</th><th>Prodhuesi</th><th>IP</th><th>MAC</th><th>Ndërfaqja</th><th>Lease</th><th></th></tr>${Object.entries(h).map(([m, x]) => {
+      const nm = names[macKey(m)] || x.name || '–';
+      return `<tr><td><b>${esc(nm)}</b></td><td class="note">${esc(macVendor(m))}</td><td>${esc(x.ip || '–')}</td><td><code>${esc(m)}</code></td><td>${esc(x.dev || '–')}</td><td><span class="pill ${pinned.has(m) ? 'ok' : 'offp'}">${pinned.has(m) ? 'Statike' : 'Dinamike'}</span></td><td class="row" style="gap:6px"><button class="btn ghost sm" data-ren="${esc(m)}" data-cur="${esc(names[macKey(m)] || x.name || '')}">Riemërto</button>${x.ip ? `<button class="btn ghost sm" data-pin="${esc(m)}|${esc(x.ip)}|${esc(nm === '–' ? '' : nm)}">Fikso IP</button>` : ''}</td></tr>`;
+    }).join('') || '<tr><td colspan="7" class="note">Asnjë pajisje.</td></tr>'}</table></div></div>`,
+      bind: () => {
+        document.querySelectorAll('[data-ren]').forEach(b => b.onclick = () => {
+          const val = prompt(tr('Shkruaj emrin e pajisjes (bosh = hiqe)'), b.dataset.cur || '');
+          if (val === null) return;
+          run(() => saveNickname(b.dataset.ren, val), 'Emri u ruajt');
+        });
+        document.querySelectorAll('[data-pin]').forEach(b => b.onclick = () => {
+          const [m, ip, nm] = b.dataset.pin.split('|');
+          run(() => pinStaticIp(m, ip, nm), 'IP statike u fiksua');
+        });
+      } };
   },
   // ---------------- Diagnosis (Cudy: status of Internet, Wireless, Devices, Services, System) ----------------
   async diagnosis() {
@@ -284,8 +319,8 @@ const FEAT = {
   async clients() {
     // make sure the client IP table is loaded before reading the hosts
     const seen = await K.plugin('seenDiag').catch(e => ({ error: e.message }));
-    const [wl, hostsR] = await Promise.all([K.get('wireless'), K.plugin('hosts').catch(() => ({}))]);
-    const hosts = hostsR.hosts || {};
+    const [wl, hostsR, kb] = await Promise.all([K.get('wireless'), K.plugin('hosts').catch(() => ({})), K.get('kullabox').catch(() => ({}))]);
+    const hosts = hostsR.hosts || {}, names = kb.names || {};
     // the access points: their hostapd objects are named hostapd.<ifname>
     let devs = []; try { devs = (await K.call('iwinfo', 'devices')).devices || []; } catch (e) { /* no iwinfo */ }
     const rows = [];
@@ -304,14 +339,12 @@ const FEAT = {
     // experience: the signal as a share of a good link (-50 dBm = 100 %, -90 dBm = 0 %)
     const exp = sig => sig ? Math.max(0, Math.min(100, Math.round((sig + 90) * 2.5))) : null;
     const expCls = e => e >= 70 ? 'ok' : e >= 40 ? 'warnp' : 'bad';
-    // a "private" (randomised) MAC has the locally-administered bit set
-    const vendor = m => (parseInt(m.slice(0, 2), 16) & 2) ? 'MAC private' : '–';
     const devIcon = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="11" rx="1.5"/><path d="M8 20h8M12 16v4"/></svg>';
     window.__kbRates = window.__kbRates || {};
     return { html: `<h2>Klientët Wi-Fi <span class="pill ok cl-count">${rows.length}</span></h2><div class="card clcard"><div class="scroll"><table class="ctable"><thead><tr><th>Emri</th><th>Prodhuesi</th><th>Lidhja</th><th>Adresa IP</th><th>Rrjeti Wi-Fi</th><th>Përvoja</th><th>Shkarkim</th><th>Ngarkim</th><th>Përdorimi</th><th>Lidhur prej</th><th></th></tr></thead><tbody>
-      ${rows.length ? rows.map(r => { const h = hosts[r.mac] || {}; const c = r.c; const e = exp(c.signal); return `<tr data-mac="${r.mac}">
-        <td><div class="cl-name"><span class="cl-dot"></span><span class="cl-ic">${devIcon}</span><div><b>${esc(h.name || 'Pa emër')}</b><small>${esc(r.mac)}</small></div></div></td>
-        <td class="note">${vendor(r.mac)}</td>
+      ${rows.length ? rows.map(r => { const h = hosts[r.mac] || {}; const dn = names[macKey(r.mac)] || h.name || ''; const c = r.c; const e = exp(c.signal); return `<tr data-mac="${r.mac}">
+        <td><div class="cl-name"><span class="cl-dot"></span><span class="cl-ic">${devIcon}</span><div><b>${esc(dn || 'Pa emër')}</b><small>${esc(r.mac)}</small></div></div></td>
+        <td class="note">${esc(macVendor(r.mac))}</td>
         <td>${r.band}, ${std(c)}</td>
         <td>${esc(h.ip || '–')}</td>
         <td>${esc(r.ssid || '–')}</td>
@@ -320,11 +353,11 @@ const FEAT = {
         <td class="cl-up"><span class="cl-arrow upa">↑</span> <span>–</span></td>
         <td class="cl-use">${c.bytes ? mb((c.bytes.tx || 0) + (c.bytes.rx || 0)) : '–'}</td>
         <td class="cl-time">${c.connected_time ? dur(c.connected_time) : '–'}</td>
-        <td><div class="cl-act"><button class="btn ghost sm" data-kick="${r.dev}|${r.mac}" title="${esc(tr('Shkëputet dhe lidhet përsëri'))}">Rilidhe</button><button class="btn ghost sm danger" data-block="${r.mac}" title="${esc(tr("S'lidhet më derisa ta zhbllokosh"))}">Blloko</button><button class="btn ghost sm" data-forget="${r.dev}|${r.mac}" title="${esc(tr('Fshin gjithçka që KullaOS di për këtë pajisje'))}">Harroje</button></div></td></tr>`; }).join('')
+        <td><div class="cl-act"><button class="btn ghost sm" data-ren="${r.mac}" data-cur="${esc(dn)}">Riemërto</button>${h.ip ? `<button class="btn ghost sm" data-pin="${r.mac}|${esc(h.ip)}|${esc(dn)}">Fikso IP</button>` : ''}<button class="btn ghost sm" data-kick="${r.dev}|${r.mac}" title="${esc(tr('Shkëputet dhe lidhet përsëri'))}">Rilidhe</button><button class="btn ghost sm danger" data-block="${r.mac}" title="${esc(tr("S'lidhet më derisa ta zhbllokosh"))}">Blloko</button><button class="btn ghost sm" data-forget="${r.dev}|${r.mac}" title="${esc(tr('Fshin gjithçka që KullaOS di për këtë pajisje'))}">Harroje</button></div></td></tr>`; }).join('')
       : '<tr><td colspan="11" class="note">Asnjë klient Wi-Fi i lidhur.</td></tr>'}</tbody></table></div>
       <p class="note" style="margin-top:8px">Shkarkimi dhe ngarkimi tregojnë shpejtësinë e tanishme dhe rifreskohen çdo 5 sekonda.</p>
       ${rows.length && rows.every(r => !(hosts[r.mac] || {}).ip) ? `<details style="margin-top:12px"><summary class="note">IP-të s'shihen ende: diagnoza</summary><pre>${esc(Object.entries(seen).map(([k, v]) => `${k}: ${v}`).join('\n'))}</pre></details>` : ''}
-      <h4 style="margin-top:18px">Të bllokuarit</h4>${blocked.length ? `<div class="scroll"><table><tr><th>MAC</th><th>Pajisja</th><th></th></tr>${blocked.map(m => `<tr><td>${esc(m)}</td><td>${esc((hosts[m] || {}).name || '–')}</td><td><button class="btn ghost" data-unblock="${esc(m)}">Zhblloko</button></td></tr>`).join('')}</table></div>` : '<p class="note">Asnjë pajisje e bllokuar.</p>'}
+      <h4 style="margin-top:18px">Të bllokuarit</h4>${blocked.length ? `<div class="scroll"><table><tr><th>MAC</th><th>Pajisja</th><th></th></tr>${blocked.map(m => `<tr><td>${esc(m)}</td><td>${esc(names[macKey(m)] || (hosts[m] || {}).name || '–')}</td><td><button class="btn ghost" data-unblock="${esc(m)}">Zhblloko</button></td></tr>`).join('')}</table></div>` : '<p class="note">Asnjë pajisje e bllokuar.</p>'}
       <div class="row" style="margin-top:12px"><input id="bm" placeholder="aa:bb:cc:dd:ee:ff" style="max-width:220px"><button class="btn ghost" id="badd">Blloko MAC</button><button class="btn ghost" id="cref">Rifresko</button></div></div>`,
       bind: () => {
         const setBlock = async (mac, on) => {
@@ -335,6 +368,15 @@ const FEAT = {
           }
           await K.apply();
         };
+        document.querySelectorAll('[data-ren]').forEach(b => b.onclick = () => {
+          const val = prompt(tr('Shkruaj emrin e pajisjes (bosh = hiqe)'), b.dataset.cur || '');
+          if (val === null) return;
+          run(() => saveNickname(b.dataset.ren, val), 'Emri u ruajt');
+        });
+        document.querySelectorAll('[data-pin]').forEach(b => b.onclick = () => {
+          const [m, ip, nm] = b.dataset.pin.split('|');
+          run(() => pinStaticIp(m, ip, nm), 'IP statike u fiksua');
+        });
         document.querySelectorAll('[data-kick]').forEach(b => b.onclick = () => run(async () => { const [d, m] = b.dataset.kick.split('|'); await K.call(`hostapd.${d}`, 'del_client', { addr: m, reason: 5, deauth: true, ban_time: 0 }); }, 'Klienti u shkëput (mund të lidhet përsëri)'));
         document.querySelectorAll('[data-block]').forEach(b => b.onclick = () => run(async () => { await setBlock(b.dataset.block, true); for (const d of devs) await K.call(`hostapd.${d}`, 'del_client', { addr: b.dataset.block, reason: 5, deauth: true, ban_time: 0 }).catch(() => {}); }, 'Pajisja u bllokua'));
         // Forget: everything KullaBox keeps about the device (block list, fixed address, learned IP, speed history), then a reconnect
@@ -388,7 +430,7 @@ const FEAT = {
     const ov = await K.get('openvpn').catch(() => ({})); const os = ov.kbserver || {}; const pps = pp.pptpd || {}; const ppl = byType(pp, 'login');
     let ep = ''; try { const d = await K.call('network.interface', 'dump'); ep = (((d.interface || []).find(i => i.interface === 'wan') || {})['ipv4-address'] || [{}])[0].address || ''; } catch (e) { /* no wan */ }
     return { html: `<h2>Serverët VPN</h2><div class="grid">
-      <div class="card"><h4>Serveri OpenVPN</h4>${form([field('Ndezur', cb('oon', os.enabled === '1')), field('Protokolli', sel('opr', [['udp', 'UDP'], ['tcp', 'TCP']], 'udp')), field('Porta', inp('opt', '1194', '', 'number')), field('Nënrrjeti i VPN-it', inp('osn', '10.8.0.0'))], 'Ruaj dhe zbato', 'osave')}
+      <div class="card"><h4>Serveri OpenVPN</h4>${form([field('Ndezur', cb('oon', os.enabled === '1')), field('Protokolli', sel('opr', [['udp', 'UDP'], ['tcp', 'TCP']], oc.proto || 'udp')), field('Porta', inp('opt', oc.port || '1194', '', 'number')), field('Nënrrjeti i VPN-it', inp('osn', oc.subnet || '10.8.0.0'))], 'Ruaj dhe zbato', 'osave')}
         <h4 style="margin-top:16px">Klientët</h4><div class="scroll"><table><tr><th>Emri</th><th></th></tr>${(oc.clients || []).length ? oc.clients.map(c => `<tr><td>${esc(c)}</td><td><button class="btn ghost" data-orm="${esc(c)}">Hiq</button></td></tr>`).join('') : '<tr><td colspan="2" class="note">Asnjë klient ende.</td></tr>'}</table></div>
         <div class="row" style="margin-top:10px"><input id="ocn" placeholder="Emri p.sh. Laptopi" style="max-width:170px"><input id="oce" value="${esc(ep)}" placeholder="IP publike ose DDNS" style="max-width:200px"><button class="btn ghost" id="oadd">Shto klient (.ovpn)</button></div>
         <p class="note">Pa CA: çdo klient ka certifikatën e vet dhe njihet nga gjurma SHA-256 (OpenVPN 2.6). Skedari .ovpn shkarkohet një herë; çelësi s'ruhet në pajisje.</p></div>
@@ -474,8 +516,25 @@ async function downloadReport() {
   try {
     const [b, i, log] = await Promise.all([K.call('system', 'board'), K.call('system', 'info'), exec('/sbin/logread', ['-l', '500'])]);
     const txt = `KullaOS - raporti\n${new Date().toString()}\n\nDiagnoza: ${JSON.stringify(window._diag || {})}\nPajisja: ${b.model || ''} · ${(await K.plugin('about').catch(() => ({}))).version || 'KullaOS'}\nNdezur prej: ${i.uptime} s\n\nRegjistri:\n${log}`;
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'text/plain' })); a.download = `kullabox-raporti-${new Date().toISOString().slice(0, 10)}.txt`; a.click();
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'text/plain' })); a.download = `kullaos-raporti-${new Date().toISOString().slice(0, 10)}.txt`; a.click();
   } catch (e) { toast(e.message); }
+}
+// save a device nickname in kullabox.names (works on OpenWrt 25 immediately without rpcd changes)
+async function saveNickname(mac, name) {
+  const kb = await K.get('kullabox').catch(() => ({}));
+  if (!kb.names) await K.add('kullabox', 'kullabox', {}, 'names');
+  const k = macKey(mac), v = (name || '').trim();
+  if (v) await K.set('kullabox', 'names', { [k]: v });
+  else await K.del('kullabox', 'names', k).catch(() => {});
+  await K.apply();
+}
+// pin a device's current IP as a static DHCP reservation
+async function pinStaticIp(mac, ip, name) {
+  const m = mac.toLowerCase(), dh = await K.get('dhcp');
+  const ex = byType(dh, 'host').find(x => asList(x.mac).map(a => a.toLowerCase()).includes(m));
+  if (ex) await K.set('dhcp', ex['.name'], { ip, ...(name ? { name } : {}) });
+  else await K.add('dhcp', 'host', { name: name || m.replace(/:/g, ''), mac: m, ip });
+  await K.apply();
 }
 // dnsmasq: the domains of the domain filter and of the parental web filter, blocked for the whole network
 async function domainsApply() {
@@ -484,7 +543,7 @@ async function domainsApply() {
   const list = [...new Set([...(d.enabled === '1' ? asList(d.list) : []), ...asList(p.words)])];
   const dh = await K.get('dhcp'); const dm = byType(dh, 'dnsmasq')[0];
   const keep = asList(dm.address).filter(a => !/\/0\.0\.0\.0$|\/::$/.test(a) || !a.startsWith('/'));
-  await K.set('dhcp', dm['.name'], { address: [...keep, ...list.flatMap(x => [`/${x}/0.0.0.0`, `/${x}/::`])] });
+  await K.setList('dhcp', dm['.name'], 'address', [...keep, ...list.flatMap(x => [`/${x}/0.0.0.0`, `/${x}/::`])]);
 }
 // menus in Cudy's order, with the new pages
 (function () {

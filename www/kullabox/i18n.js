@@ -137,6 +137,8 @@ const EN = {
   'Lidhet me kabllo te ruteri kryesor dhe jep Wi-Fi.': 'Connects by cable to the main router and gives Wi-Fi.', 'Merr Wi-Fi nga ruteri kryesor dhe e zgjeron.': 'Takes Wi-Fi from the main router and extends it.',
   'Interneti vjen me Wi-Fi nga ofruesi; pajisja bën rrjetin e vet.': 'Internet comes over Wi-Fi from the provider; the device makes its own network.', 'Merr Wi-Fi dhe e jep me kabllo te pajisjet.': 'Takes Wi-Fi and gives it by cable to devices.',
   'Po kontrollohet…': 'Checking…', 'Kontrollo online': 'Check online', 'Shkarko përditësimin': 'Download update', 'Nga skedari': 'From file', 'Cilësimet e Wi-Fi': 'Wi-Fi Settings', 'WireGuard': 'WireGuard', 'Asnjë hyrje ende.': 'No entries yet.', 'Shtyp WPS te pajisja brenda 2 minutave': 'Press WPS on the device within 2 minutes',
+  'Statike': 'Static', 'Dinamike': 'Dynamic', 'Lease': 'Lease', 'Riemërto': 'Rename', 'Fikso IP': 'Pin IP',
+  'Shkruaj emrin e pajisjes (bosh = hiqe)': 'Enter device nickname (empty = clear)', 'Emri u ruajt': 'Name saved', 'IP statike u fiksua': 'Static IP pinned',
   // messages
   'U ruajt dhe u zbatua': 'Saved and applied', 'U zbatua dhe u konfirmua': 'Applied and confirmed', 'U ruajt': 'Saved', 'U hoq': 'Removed', 'U shtua': 'Added', 'U ndryshua': 'Changed',
   'U ruajt (prototip: s\'dërgohet asgjë)': 'Saved', 'Seanca mbaroi': 'Session expired', 'Wi-Fi 2.4G u ruajt': 'Wi-Fi 2.4G saved', 'Wi-Fi 5G u ruajt': 'Wi-Fi 5G saved',
@@ -185,7 +187,7 @@ const EN_RX = [
   [/^Ngarkimi dështoi \((\d+)\)$/, m => `Upload failed (${m[1]})`], [/^Backup-i dështoi \((\d+)\)$/, m => `Backup failed (${m[1]})`], [/^S'u lexua: (.+)$/, m => `Could not read: ${m[1]}`],
   [/^U lidh me (.+)$/, m => `Connected to ${m[1]}`], [/^(.+) është „pa tag" në më shumë se një VLAN$/, m => `${m[1]} is untagged in more than one VLAN`],
   [/^VLAN (\d+) s'ka asnjë portë$/, m => `VLAN ${m[1]} has no port`], [/^Imazhi u refuzua:/, () => 'The image was refused:'],
-  [/^(\d+) min$/, m => `${m[1]} min`], [/^Paketa e zgjimit u dërgua$/, () => 'Wake packet sent'],
+  [/^(\d+) min$/, m => `${m[1]} min`], [/^Paketa e zgjimit u dërgua$/, () => 'Wake packet sent'], [/^Trafiku në kohë reale \((.+)\)$/, m => `Live Traffic (${m[1]})`],
 ];
 const EN_WORDS = { 'rregull': 'rule', 'rrugë': 'route', 'lidhje': 'binding', 'MAC e bllokuar': 'blocked MAC', 'IP e bllokuar': 'blocked IP', 'pajisje': 'device', 'klient': 'client', 'SSID shtesë': 'extra SSIDs', 'profil': 'profile', 'kufi': 'limit', 'hyrje': 'entries' };
 function tr(s) {

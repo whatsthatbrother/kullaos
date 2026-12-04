@@ -43,7 +43,10 @@ fn vpn_zone(c: &mut api::Client, itf: &str, kill: Option<bool>) -> Result<(), St
     let zones = by_type(&fw, "zone");
     if let Some((n, z)) = zones.iter().find(|(_, z)| s(&z["name"]) == "wan") {
         let l = as_list(&z["network"]);
-        if l.iter().any(|x| x == itf) { set(c, "firewall", n, json!({ "network": l.into_iter().filter(|x| x != itf).collect::<Vec<_>>() }))?; }
+        if l.iter().any(|x| x == itf) {
+            let kept: Vec<String> = l.into_iter().filter(|x| x != itf).collect();
+            c.set_list("firewall", n, "network", &kept)?;
+        }
     }
     match zones.iter().find(|(_, z)| s(&z["name"]) == "vpn") {
         Some((n, z)) => { let mut l = as_list(&z["network"]); if !l.iter().any(|x| x == itf) { l.push(itf.into()); set(c, "firewall", n, json!({ "network": l }))?; } }
@@ -61,19 +64,13 @@ fn wan_ip(c: &mut api::Client) -> String {
     c.call("network.interface", "dump", json!({})).ok().and_then(|d| d["interface"].as_array().cloned()).unwrap_or_default().into_iter()
         .find(|i| s(&i["interface"]) == "wan").map(|i| s(&i["ipv4-address"][0]["address"])).unwrap_or_default()
 }
-/// a file for the user: saved in Downloads, the path is returned
-fn save_download(name: &str, text: &str) -> String {
-    let dir = std::env::var("USERPROFILE").map(|p| std::path::PathBuf::from(p).join("Downloads")).unwrap_or_else(|_| std::env::temp_dir());
-    let p = dir.join(name);
-    let _ = std::fs::write(&p, text);
-    p.display().to_string()
-}
+use crate::api::save_download;
 
 // ---------------------------------------------------------------------------------------- page helpers (UI) -----
 fn row_text(ui: &mut egui::Ui, w: &mut Win, k: &str, l: &str, hint: &str, pass: bool) { label(ui, l); text_in(ui, w.f.entry(k.into()).or_default(), hint, pass); ui.end_row(); }
 fn row_switch(ui: &mut egui::Ui, w: &mut Win, k: &str, l: &str) { label(ui, l); switch(ui, w.b.entry(k.into()).or_insert(false)); ui.end_row(); }
 fn row_combo(ui: &mut egui::Ui, w: &mut Win, k: &str, l: &str, o: &[(String, String)]) { label(ui, l); combo(ui, (w.id, k), w.f.entry(k.into()).or_default(), o); ui.end_row(); }
-fn note(ui: &mut egui::Ui, t: &str) { ui.label(RichText::new(t).size(12.5).color(MUTED)); }
+fn note(ui: &mut egui::Ui, t: &str) { ui.label(RichText::new(t).size(12.5).color(muted())); }
 fn save_row(ui: &mut egui::Ui, t: &str) -> bool { let mut r = false; ui.horizontal(|ui| { ui.add_space(188.0); r = primary_btn(ui, t).clicked(); }); r }
 fn fv(w: &Win, k: &str) -> String { w.f.get(k).cloned().unwrap_or_default().trim().to_string() }
 fn bv(w: &Win, k: &str) -> bool { w.b.get(k).copied().unwrap_or(false) }
@@ -89,7 +86,7 @@ pub fn guest(app: &mut App, ui: &mut egui::Ui, w: &mut Win) {
         let g = if !s(&g0["ssid"]).is_empty() { g0 } else { g1 };
         w.b.insert("on24".into(), !g0.is_null() && s(&g0["disabled"]) != "1");
         w.b.insert("on5".into(), !g1.is_null() && s(&g1["disabled"]) != "1");
-        w.f.insert("ssid".into(), if s(&g["ssid"]).is_empty() { "KullaBox-Guest".into() } else { s(&g["ssid"]) });
+        w.f.insert("ssid".into(), if s(&g["ssid"]).is_empty() { "KullaOS-Guest".into() } else { s(&g["ssid"]) });
         w.f.insert("enc".into(), if s(&g["encryption"]).is_empty() { "sae-mixed".into() } else { s(&g["encryption"]) });
         w.f.insert("key".into(), s(&g["key"]));
         w.b.insert("hidden".into(), s(&g["hidden"]) == "1");
@@ -142,7 +139,7 @@ pub fn ssids(app: &mut App, ui: &mut egui::Ui, w: &mut Win) {
     if !w.loaded { w.f.insert("band".into(), "both".into()); w.f.insert("net".into(), nets.first().cloned().unwrap_or_default()); w.f.insert("enc".into(), "sae-mixed".into()); w.loaded = true; }
     card(ui, "Extra SSIDs", |ui| {
         let rows: Vec<(String, Vec<RichText>)> = list.iter().map(|(n, x)| (n.clone(), vec![RichText::new(s(&x["ssid"])).strong(), RichText::new(if s(&x["device"]) == "radio0" { "2.4 GHz" } else { "5 GHz" }),
-            RichText::new(s(&x["network"])), RichText::new(if s(&x["disabled"]) == "1" { "Off" } else { "On" }).color(if s(&x["disabled"]) == "1" { MUTED } else { GOOD })])).collect();
+            RichText::new(s(&x["network"])), RichText::new(if s(&x["disabled"]) == "1" { "Off" } else { "On" }).color(if s(&x["disabled"]) == "1" { muted() } else { GOOD })])).collect();
         if rows.is_empty() { note(ui, "No extra SSID yet."); }
         if let Some(k) = table(ui, "ss", &["SSID", "Band", "Network / VLAN", "State"], &rows, &w.sel) { w.sel = Some(k); }
         if let Some(sel) = w.sel.clone() {
@@ -208,7 +205,7 @@ pub fn wsch(app: &mut App, ui: &mut egui::Ui, w: &mut Win) {
             row_switch(ui, w, "on", "Enabled"); row_text(ui, w, "off", "Turn Wi-Fi off at", "HH:MM", false); row_text(ui, w, "onat", "Turn it on at", "HH:MM", false);
             label(ui, "Days"); days_ui(ui, w); ui.end_row();
         });
-        pill(ui, if active { "The schedule is active" } else { "The schedule is not active" }, if active { GOOD } else { MUTED });
+        pill(ui, if active { "The schedule is active" } else { "The schedule is not active" }, if active { GOOD } else { muted() });
         if save_row(ui, "Save & Apply") {
             let (Some((fh, fm)), Some((oh, om))) = (hhmm(&fv(w, "off")), hhmm(&fv(w, "onat"))) else { app.say("Time must be HH:MM", false); return };
             let ds = days_of(w);
@@ -264,12 +261,14 @@ fn wg_pub(priv_b64: &str) -> Option<String> {
     Some(e.encode(x25519_dalek::PublicKey::from(&x25519_dalek::StaticSecret::from(b)).as_bytes()))
 }
 pub fn wireguard(app: &mut App, ui: &mut egui::Ui, w: &mut Win) {
-    load_configs(app, "cfg:vpn", vec!["network".into()]);
+    load_configs(app, "cfg:vpn", vec!["network".into(), "firewall".into()]);
     app.want("wanip", std::time::Duration::from_secs(600), |c| Ok(json!(wan_ip(c))));
     let Some(Ok(v)) = app.get("cfg:vpn").cloned() else { ui.spinner(); return };
     let net = v["network"]["values"].as_object().cloned().unwrap_or_default();
+    let fw = v["firewall"]["values"].as_object().cloned().unwrap_or_default();
     let wg0 = net.get("wg0").cloned().unwrap_or(Value::Null);
     let peers = by_type(&net, "wireguard_wg0");
+    let kill_on = by_type(&fw, "forwarding").into_iter().any(|(_, x)| s(&x["src"]) == "lan" && s(&x["dest"]) == "wan" && s(&x["enabled"]) == "0");
     if !w.loaded {
         w.b.insert("on".into(), !wg0.is_null() && s(&wg0["disabled"]) != "1");
         w.f.insert("port".into(), if s(&wg0["listen_port"]).is_empty() { "51820".into() } else { s(&wg0["listen_port"]) });
@@ -279,9 +278,11 @@ pub fn wireguard(app: &mut App, ui: &mut egui::Ui, w: &mut Win) {
         w.f.insert("caddr".into(), as_list(&wgc["addresses"]).first().cloned().unwrap_or_default());
         if let Some((_, p)) = by_type(&net, "wireguard_wgc").into_iter().next() {
             w.f.insert("cpub".into(), s(&p["public_key"]));
-            w.f.insert("cep".into(), format!("{}:{}", s(&p["endpoint_host"]), s(&p["endpoint_port"])));
+            let (eh, ep) = (s(&p["endpoint_host"]), s(&p["endpoint_port"]));
+            w.f.insert("cep".into(), if eh.is_empty() { String::new() } else if ep.is_empty() { eh } else { format!("{eh}:{ep}") });
             w.b.insert("call".into(), s(&p["route_allowed_ips"]) != "0");
         } else { w.b.insert("call".into(), true); }
+        w.b.insert("ckill".into(), kill_on);
         if let Some(Ok(ip)) = app.get("wanip") { w.f.insert("ep".into(), s(ip)); }
         w.loaded = true;
     }
@@ -375,7 +376,10 @@ pub fn vpnsrv(app: &mut App, ui: &mut egui::Ui, w: &mut Win) {
     let ppl = by_type(&pp, "login");
     let l2 = x["l2"].clone();
     if !w.loaded {
-        w.b.insert("oon".into(), s(&os["enabled"]) == "1"); w.f.insert("opr".into(), "udp".into()); w.f.insert("opt".into(), "1194".into()); w.f.insert("osn".into(), "10.8.0.0".into());
+        w.b.insert("oon".into(), s(&os["enabled"]) == "1");
+        w.f.insert("opr".into(), if s(&x["oc"]["proto"]).is_empty() { "udp".into() } else { s(&x["oc"]["proto"]) });
+        w.f.insert("opt".into(), if s(&x["oc"]["port"]).is_empty() { "1194".into() } else { s(&x["oc"]["port"]) });
+        w.f.insert("osn".into(), if s(&x["oc"]["subnet"]).is_empty() { "10.8.0.0".into() } else { s(&x["oc"]["subnet"]) });
         w.f.insert("oce".into(), s(&x["wan"]));
         w.b.insert("lon".into(), l2["on"].as_bool().unwrap_or(false));
         w.f.insert("llo".into(), if s(&l2["local"]).is_empty() { "10.9.0.1".into() } else { s(&l2["local"]) });
@@ -501,7 +505,7 @@ pub fn vpn2(app: &mut App, ui: &mut egui::Ui, w: &mut Win) {
             }
         });
         card(&mut cols[1], "OpenVPN client", |ui| {
-            pill(ui, if ov_on { "On" } else { "Off" }, if ov_on { GOOD } else { MUTED });
+            pill(ui, if ov_on { "On" } else { "Off" }, if ov_on { GOOD } else { muted() });
             note(ui, "Paste the .ovpn file from your VPN provider:");
             ui.add(egui::TextEdit::multiline(w.f.entry("ovpn".into()).or_default()).font(egui::TextStyle::Monospace).desired_rows(8).desired_width(f32::INFINITY));
             ui.horizontal(|ui| {
