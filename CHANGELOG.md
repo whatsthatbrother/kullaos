@@ -1,6 +1,6 @@
 # Changelog
 
-All releases of **KullaOS** (Web UI + OpenWrt 25.12 firmware for Cudy WR3000 v1).
+All releases of **KullaOS** (Web UI + router firmware for Cudy WR3000 v1).
 
 ## v1.34 — 2026-12-04
 - Serve the KullaOS Web UI directly at the router root IP (`/`) with an automatic redirect from `/kullabox/` for existing bookmarks.
@@ -10,17 +10,17 @@ All releases of **KullaOS** (Web UI + OpenWrt 25.12 firmware for Cudy WR3000 v1)
 - Full Console **Light / Dark** redesign for the Web UI (`style.css`, `index.html`, `pages.js`, `features.js`, `app.js`).
 - Added live **WAN Traffic** SVG sparkline on System Status.
 - Added offline **OUI vendor** lookup, custom device nicknames (**Rename**), and 1-click **Pin IP** (static DHCP lease) for Connected Devices & Wi-Fi Clients.
-- Fixed OpenWrt 25 empty-list UCI errors (`uci delete` on empty options instead of `[]`), numeric firmware update version comparison (`verNewer`), in-place `Add VLAN` table edits, and `IGMP` / `Smart Connect` options.
+- Fixed empty-list configuration save errors (`uci delete` on empty options instead of `[]`), numeric update version comparison (`verNewer`), in-place `Add VLAN` table edits, and `IGMP` / `Smart Connect` options.
 - Updated `updateDiag` targets (`api.github.com`, `release-assets.githubusercontent.com`, `github.com`, `example.com`, `http://1.1.1.1/`) and `ovpnClients` settings output.
 
 ## v1.32 — 2026-12-01
-- **Fix**: Wi-Fi failed to start after unblocking the last blocked device in 1.31 (`macfilter=disable` is invalid on OpenWrt 25); also automatically repairs existing configs on upgrade.
+- **Fix**: Wi-Fi failed to start after unblocking the last blocked device in 1.31 (`macfilter=disable` is invalid); also automatically repairs existing configs on upgrade.
 
 ## v1.31 — 2026-12-01
 - **Fix**: Unblocking the last blocked Wi-Fi device (`uci set` empty list error 2).
 
 ## v1.30 — 2026-12-01
-- **Fix**: Ping, Traceroute, Nslookup, System Log, and shell commands work reliably on BusyBox (watchdog without `timeout`).
+- **Fix**: Ping, Traceroute, Nslookup, System Log, and shell commands work reliably on the router (built-in watchdog without external `timeout`).
 
 ## v1.29 — 2026-11-30
 - Renamed the router system to **KullaOS**.

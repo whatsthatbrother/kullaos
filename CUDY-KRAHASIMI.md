@@ -39,7 +39,7 @@ Burimi: udhëzuesi zyrtar docs.cudy.com (WR3000 dhe faqet e përbashkëta) dhe F
 | | Firmware: kontrolli online | ❌ (s'ka server përditësimesh të KullaBox-it) |
 | | Administrimi: menaxherët sipas MAC-it | ✅ |
 | | Butoni (VPN/LED) | ❌ |
-| | TR069 | ❌ (OpenWrt 25.12 s'ka paketë TR069) |
+| | TR069 | ❌ (KullaOS s'ka paketë TR069) |
 | Diagnostika | Diagnoza, ping, traceroute, nslookup, regjistri | ✅ |
 | | Shkarkimi i raportit / regjistrit | ✅ |
 | Mesh | | — (s'thuhet për WR3000) |
