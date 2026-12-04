@@ -7,6 +7,7 @@ const K = {
   async call(obj, method, params = {}) {
     const r = await fetch('/ubus', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', id: K.rpcId++, method: 'call', params: [K.sid, obj, method, params] }) });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const j = await r.json();
     if (j.error) { if (j.error.code === -32002) { K.logout(); } throw new Error(j.error.message || 'ubus error'); }
     const [code, data] = j.result || [];
@@ -17,6 +18,7 @@ const K = {
   async login(user, pass) {
     const r = await fetch('/ubus', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'call', params: [NULL_SID, 'session', 'login', { username: user, password: pass }] }) });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const j = await r.json();
     const [code, data] = j.result || [];
     if (code || !data || !data.ubus_rpc_session) throw new Error('Përdoruesi ose fjalëkalimi është gabim');
@@ -103,7 +105,8 @@ function fieldHTML(f, v, i, px = 'f') {
     return `<select id="${id}">${opts.map(([ov, ol]) => `<option value="${esc(ov)}"${String(ov) === String(val) ? ' selected' : ''}>${esc(ol)}</option>`).join('')}</select>`;
   }
   const shown = Array.isArray(val) ? val.join(' ') : val;
-  return `<input id="${id}" type="${f.t === 'pass' ? 'password' : f.t === 'num' ? 'number' : 'text'}" value="${esc(shown)}" placeholder="${esc(f.ph || '')}">`;
+  if (f.t === 'pass') return `<div class="pwbox"><input id="${id}" type="password" value="${esc(shown)}" placeholder="${esc(f.ph || '')}"><button type="button" class="pwtog" data-pw="${id}" aria-label="Show password">SHOW</button></div>`;
+  return `<input id="${id}" type="${f.t === 'num' ? 'number' : 'text'}" value="${esc(shown)}" placeholder="${esc(f.ph || '')}">`;
 }
 function fieldValue(f, i, px = 'f') {
   const e = document.getElementById(`${px}${i}`);
@@ -124,7 +127,7 @@ async function uciForm(fields, opts = {}) {
   }
   const px = opts.prefix || 'f';
   const html = `<div class="form">${fields.map((f, i) => `<label for="${px}${i}">${f.l}</label><div>${f.p ? fieldHTML(f, vals[i], i, px) : f.html || ''}${f.help ? `<div class="note">${f.help}</div>` : ''}</div>`).join('')}
-    <span></span><div class="row"><button class="btn" id="${opts.saveId || 'save'}">${opts.btn || 'Ruaj dhe zbato'}</button></div></div>`;
+    ${opts.noBtn ? '' : `<span></span><div class="row"><button class="btn" id="${opts.saveId || 'save'}">${opts.btn || 'Ruaj dhe zbato'}</button></div>`}</div>`;
   return { html, async save() {
     for (const [i, f] of fields.entries()) {
       if (!f.p) continue;

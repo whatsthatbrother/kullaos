@@ -165,4 +165,18 @@ pre{font:12.5px/1.5 var(--f-mono);background:var(--surface);border:1px solid var
 [hidden]{display:none!important}
 .boot .top,.boot .tabs,.boot main{visibility:hidden}
 #main.wide{max-width:1680px}
+.pwbox{position:relative;display:flex;align-items:center}
+.pwbox input{padding-right:58px}
+.pwtog{position:absolute;right:8px;border:1px solid var(--line);background:var(--sub);color:var(--muted);font:700 10px var(--f-mono);letter-spacing:.6px;padding:4px 7px;border-radius:4px;cursor:pointer}
+.pwtog:hover{color:var(--ink);border-color:var(--brand)}
+.rfgrid{display:grid;gap:12px;grid-template-columns:1fr 1fr;margin-bottom:14px}
+@media (max-width:780px){.rfgrid{grid-template-columns:1fr}}
+.rfcard{padding:14px 16px}
+.rfmeta{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;font:600 12px var(--f-mono);color:var(--sub-ink)}
+.rfmeta span{background:var(--surface);border:1px solid var(--line);padding:4px 8px;border-radius:6px}
+details.wadv{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
+details.wadv summary{cursor:pointer;font-size:11.5px;font-weight:700;letter-spacing:.7px;text-transform:uppercase;color:var(--muted);margin-bottom:10px}
+.chbar{display:inline-block;width:64px;height:6px;border-radius:4px;background:var(--sub);overflow:hidden;vertical-align:middle;margin-right:6px}
+.chbar i{display:block;height:100%;background:var(--ok);border-radius:4px}
+.chbar i.busy{background:var(--brand)}
 body.boot{visibility:visible}

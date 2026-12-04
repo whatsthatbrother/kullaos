@@ -69,6 +69,12 @@ async function vlanSet(vlans) {
     for (const [s] of WIFI) if (v.ports[s] === 'u') await K.set('wireless', s, { network: name });
   }
 }
+function encExtras(enc) {
+  if (enc === 'sae') return { ieee80211w: '2', sae_pwe: '2' };
+  if (enc === 'sae-mixed') return { ieee80211w: '1', sae_pwe: '2' };
+  if (enc === 'psk2') return { ieee80211w: '0' };
+  return {};
+}
 // the operation mode as Cudy names them; stored in kullabox.main.mode
 async function modeSet(m) {
   const [net, wl] = await Promise.all([K.get('network'), K.get('wireless')]);
@@ -145,15 +151,17 @@ async function exec(cmd, params) {
 async function guestGet() {
   const [net, wl] = await Promise.all([K.get('network'), K.get('wireless')]);
   const g0 = wl.kb_guest0 || {}, g1 = wl.kb_guest1 || {}, g = g0.ssid ? g0 : g1;
+  const gip = asList((net.guest || {}).ipaddr)[0] || '192.168.20.1';
   return { on24: !!wl.kb_guest0 && g0.disabled !== '1', on5: !!wl.kb_guest1 && g1.disabled !== '1', ssid: g.ssid || 'KullaOS-Guest',
-    enc: g.encryption || 'sae-mixed', key: g.key || '', hidden: g.hidden === '1', ip: (net.guest && net.guest.ipaddr) || '192.168.20.1' };
+    enc: g.encryption || 'sae-mixed', key: g.key || '', hidden: g.hidden === '1', ip: gip.split('/')[0] };
 }
 async function guestSet(o) {
   if (o.enc !== 'none' && (o.key.length < 8 || o.key.length > 63)) throw new Error('Fjalëkalimi duhet 8–63 shenja');
   const [net, dh, fw, wl] = await Promise.all([K.get('network'), K.get('dhcp'), K.get('firewall'), K.get('wireless')]);
   if (!byType(net, 'device').some(d => d.name === 'br-guest')) await K.add('network', 'device', { name: 'br-guest', type: 'bridge', bridge_empty: '1' });
-  const nv = { device: 'br-guest', proto: 'static', ipaddr: o.ip, netmask: '255.255.255.0' };
-  if (net.guest) await K.set('network', 'guest', nv); else await K.add('network', 'interface', nv, 'guest');
+  const nv = { device: 'br-guest', proto: 'static', ipaddr: [`${o.ip}/24`] };
+  if (net.guest) { await K.set('network', 'guest', nv); await K.del('network', 'guest', 'netmask').catch(() => {}); }
+  else await K.add('network', 'interface', nv, 'guest');
   if (!dh.guest) await K.add('dhcp', 'dhcp', { interface: 'guest', start: '100', limit: '100', leasetime: '2h' }, 'guest');
   if (!byType(fw, 'zone').some(z => z.name === 'guest')) {
     await K.add('firewall', 'zone', { name: 'guest', network: ['guest'], input: 'REJECT', output: 'ACCEPT', forward: 'REJECT' });
@@ -161,9 +169,12 @@ async function guestSet(o) {
     await K.add('firewall', 'rule', { name: 'KB-Guest-DHCP-DNS', src: 'guest', dest_port: ['53', '67'], proto: ['tcp', 'udp'], target: 'ACCEPT' });
   }
   for (const [s, r, on] of [['kb_guest0', 'radio0', o.on24], ['kb_guest1', 'radio1', o.on5]]) {
-    const v = { device: r, mode: 'ap', network: 'guest', ssid: o.ssid, encryption: o.enc, key: o.key, hidden: o.hidden ? '1' : '0', isolate: '1', disabled: on ? '0' : '1' };
-    if (o.enc === 'none') delete v.key;
-    if (wl[s]) await K.set('wireless', s, v); else await K.add('wireless', 'wifi-iface', v, s);
+    const v = { device: r, mode: 'ap', network: 'guest', ssid: o.ssid, encryption: o.enc, key: o.key, hidden: o.hidden ? '1' : '0', isolate: '1', disabled: on ? '0' : '1', ...encExtras(o.enc) };
+    if (o.enc === 'none') { delete v.key; delete v.ieee80211w; delete v.sae_pwe; }
+    if (wl[s]) {
+      await K.set('wireless', s, v);
+      if (o.enc === 'none') { for (const k of ['key', 'ieee80211w', 'sae_pwe']) await K.del('wireless', s, k).catch(() => {}); }
+    } else await K.add('wireless', 'wifi-iface', v, s);
   }
 }
 
@@ -179,8 +190,8 @@ async function ssidAdd(o) {
   if (o.enc !== 'none' && (o.key.length < 8 || o.key.length > 63)) throw new Error('Fjalëkalimi duhet 8–63 shenja');
   const n = Date.now().toString(36);
   for (const r of o.band === 'both' ? ['radio0', 'radio1'] : [o.band]) {
-    const v = { device: r, mode: 'ap', network: o.network, ssid: o.ssid, encryption: o.enc, key: o.key, isolate: o.isolate ? '1' : '0' };
-    if (o.enc === 'none') delete v.key;
+    const v = { device: r, mode: 'ap', network: o.network, ssid: o.ssid, encryption: o.enc, key: o.key, isolate: o.isolate ? '1' : '0', ...encExtras(o.enc) };
+    if (o.enc === 'none') { delete v.key; delete v.ieee80211w; delete v.sae_pwe; }
     await K.add('wireless', 'wifi-iface', v, `kb_ssid_${n}_${r.slice(-1)}`);
   }
 }
@@ -245,7 +256,10 @@ async function wgClientSet(o) {
   const iv = { proto: 'wireguard', private_key: priv, addresses: [o.address], disabled: o.on ? '0' : '1' };
   if (net.wgc) await K.set('network', 'wgc', iv); else await K.add('network', 'interface', iv, 'wgc');
   for (const p of byType(net, 'wireguard_wgc')) await K.del('network', p['.name']);
-  const [host, port = '51820'] = o.endpoint.split(':');
+  const ep = String(o.endpoint || '').trim();
+  let host = ep, port = '51820';
+  if (ep.startsWith('[')) { const m = /^\[([^\]]+)\](?::(\d+))?$/.exec(ep); if (m) { host = m[1]; if (m[2]) port = m[2]; } }
+  else { const ci = ep.lastIndexOf(':'); if (ci > 0 && ep.indexOf(':') === ci) { host = ep.slice(0, ci); port = ep.slice(ci + 1) || '51820'; } }
   await K.add('network', 'wireguard_wgc', { public_key: o.pub, endpoint_host: host, endpoint_port: port, allowed_ips: ['0.0.0.0/0'], route_allowed_ips: o.all ? '1' : '0', persistent_keepalive: '25' });
   await vpnZone('wgc', o.kill);
 }

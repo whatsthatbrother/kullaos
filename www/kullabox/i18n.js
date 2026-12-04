@@ -5,6 +5,22 @@ const LANG_KEY = 'kb_lang';
 function getLang() { try { return localStorage.getItem(LANG_KEY) || 'en'; } catch (e) { return 'en'; } }
 function setLang(l) { try { localStorage.setItem(LANG_KEY, l); } catch (e) { /* private mode */ } }
 const EN = {
+  '1 (recommended)': '1 (recommended)', '6 (recommended)': '6 (recommended)', '11 (recommended)': '11 (recommended)',
+  'SHOW': 'SHOW', 'HIDE': 'HIDE',
+  'Të dhënat live të radios': 'Live radio telemetry', 'Kanali aktiv': 'Active channel', 'Gjerësia': 'Bandwidth', 'Zhurma': 'Noise',
+  'Analizuesi i kanaleve RF': 'RF Channel Analyzer', 'Skano 2.4 GHz': 'Scan 2.4 GHz', 'Skano 5 GHz': 'Scan 5 GHz',
+  'Kanali më i pastër': 'Cleanest channel', 'Zbato kanalin më të mirë': 'Apply best channel', 'Fqinjë': 'Neighbors', 'Sinjali më i fortë': 'Strongest signal', 'Ngarkesa e kanalit': 'Congestion',
+  'Cilësime të avancuara Wi-Fi 6 & Roaming': 'Advanced Wi-Fi 6 & Roaming',
+  'Densiteti i qelizës': 'Cell density', 'Normal': 'Normal', 'I lartë': 'High', 'Shumë i lartë': 'Very high',
+  'Drejtësia e kohës së ajrit (Airtime)': 'Airtime fairness', 'Stacionet': 'Stations', 'TX/RX': 'TX/RX', 'Gjithë': 'All (TX/RX + AC)', 'Ngjyra BSS (Wi-Fi 6 OBSS PD)': 'BSS Color (Wi-Fi 6)',
+  'Radar në sfond (Zero-Wait DFS)': 'Background radar (Zero-Wait DFS)', 'Mbrojtja e kornizave (802.11w PMF)': 'Management Frame Protection (802.11w)',
+  'Opsionale': 'Optional', 'E detyrueshme': 'Required', 'Periudha DTIM': 'DTIM period',
+  'Multicast në Unicast': 'Multicast to Unicast', 'Shkëput në sinjal/ACK të dobët': 'Disassociate on low ACK', 'WNM Sleep Mode': 'WNM Sleep Mode',
+  'Shkruaj fjalëkalimin Wi-Fi (8–63 shenja)': 'Enter Wi-Fi password (8–63 characters)',
+  'Përshpejtimi Software Flow Offloading': 'Software Flow Offloading', 'Përshpejtimi Hardware Flow Offloading': 'Hardware Flow Offloading',
+  'Përshpejton trafikun NAT me shpejtësi maksimale në harduer (çaktivizoni nëse përdorni kufizime QoS sipas IP-së).': 'Accelerates NAT forwarding at hardware line rate (turn off if using per-IP QoS bandwidth limits).',
+  'Trafiku në kohë reale (Wi-Fi)': 'Live Traffic (Wi-Fi)', 'Trafiku në kohë reale (WAN)': 'Live Traffic (WAN)',
+  'Raporti u shkarkua': 'Report downloaded',
   // top, tabs, login
   'Dil': 'Log out', 'Hyrja': 'Log in', 'Hyr': 'Log in', 'Përdoruesi': 'User', 'Fjalëkalimi': 'Password', 'Duke lexuar…': 'Loading…',
   'Gjendja e sistemit': 'System Status', 'Konfigurimi i shpejtë': 'Quick Setup', 'Cilësimet e përgjithshme': 'General Settings',

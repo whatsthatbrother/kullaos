@@ -152,14 +152,14 @@ def call(sid, obj, method, p):
         tx_live = 2345678 + dt * 110000
         if not p.get("name"):
             return [0, {n: {"carrier": n in ("wan", "lan1"), "speed": "1000F" if n in ("wan", "lan1") else "-1F", "statistics": {"rx_bytes": rx_live, "tx_bytes": tx_live}} for n in ("wan", "lan1", "lan2", "lan3", "br-lan")}]
-        up = p.get("name") in ("wan", "lan1")
+        up = p.get("name") in ("wan", "lan1", "br-lan", "phy0-ap0", "phy1-ap0")
         return [0, {"carrier": up, "speed": "1000F" if up else "-1F", "statistics": {"rx_bytes": rx_live, "tx_bytes": tx_live}}]
     if obj == "iwinfo" and method == "devices":
         return [0, {"devices": ["phy0-ap0", "phy1-ap0"]}]
     if obj == "iwinfo" and method == "assoclist":
         if "phy1" in p.get("device", ""):
-            return [0, {"results": [{"mac": "AA:BB:CC:00:00:01", "signal": -52, "connected_time": 5400}]}]
-        return [0, {"results": [{"mac": "AA:BB:CC:00:00:02", "signal": -61, "connected_time": 600}]}]
+            return [0, {"results": [{"mac": "AA:BB:CC:00:00:01", "signal": -52, "connected_time": 5400, "tx_rate": 864000, "rx_rate": 576000}]}]
+        return [0, {"results": [{"mac": "AA:BB:CC:00:00:02", "signal": -61, "connected_time": 600, "tx_rate": 144000, "rx_rate": 72000}]}]
     if obj.startswith("hostapd.") and method == "get_clients":
         if obj.endswith("phy1-ap0"):
             return [0, {"clients": {"AA:BB:CC:00:00:01": {"signal": -52, "he": True, "rate": {"rx": 576000, "tx": 864000}, "bytes": {"rx": 52428800, "tx": 1073741824}, "connected_time": 5400}}}]
@@ -167,8 +167,17 @@ def call(sid, obj, method, p):
     if obj.startswith("hostapd.") and method == "del_client":
         return [0]
     if obj == "iwinfo" and method == "info":
-        return [0, {"ssid": view("wireless").get("default_radio1" if "phy1" in p.get("device", "") else "default_radio0", {}).get("ssid", "")}]
+        wl = view("wireless")
+        is5 = "phy1" in p.get("device", "")
+        ifobj = wl.get("default_radio1" if is5 else "default_radio0", {})
+        rad = wl.get("radio1" if is5 else "radio0", {})
+        return [0, {"ssid": ifobj.get("ssid", ""), "channel": int(rad.get("channel") or (36 if is5 else 1)) if str(rad.get("channel", "")).isdigit() else (36 if is5 else 1), "frequency": 5180 if is5 else 2412, "txpower": 23 if is5 else 20, "noise": -92 if is5 else -95, "htmode": rad.get("htmode", "HE80" if is5 else "HE20")}]
     if obj == "iwinfo" and method == "scan":
+        if "phy0" in p.get("device", ""):
+            return [0, {"results": [
+                {"ssid": "Neighbor-24", "bssid": "C8:3A:35:00:00:7A", "channel": 1, "signal": -56, "encryption": {"enabled": True, "wpa": [2], "authentication": ["psk"]}},
+                {"ssid": "Shop-WiFi", "bssid": "A4:2B:B0:00:00:12", "channel": 6, "signal": -71, "encryption": {"enabled": True, "wpa": [2], "authentication": ["psk"]}},
+                {"ssid": "CafeNet", "bssid": "F0:9F:C2:00:00:03", "channel": 1, "signal": -64, "encryption": {"enabled": True, "wpa": [2], "authentication": ["psk"]}}]}]
         return [0, {"results": [
             {"ssid": "Fqinji-5G", "bssid": "C8:3A:35:00:00:7E", "channel": 44, "signal": -77, "encryption": {"enabled": True, "wpa": [2], "authentication": ["psk"]}},
             {"ssid": "OfruesiWiFi", "bssid": "A4:2B:B0:00:00:11", "channel": 36, "signal": -58, "encryption": {"enabled": True, "wpa": [2, 3], "authentication": ["psk", "sae"]}},
@@ -177,7 +186,7 @@ def call(sid, obj, method, p):
         return [0, {"AA:BB:CC:00:00:01": {"ipaddrs": ["192.168.1.100"], "name": "pajisja-1"}, "AA:BB:CC:00:00:02": {"ipaddrs": ["192.168.1.101"]}}]
     if obj == "kullabox":
         if method == "about":
-            return [0, {"version": "KullaOS 1.35", "base": "25.12.6"}]
+            return [0, {"version": "KullaOS 2.0", "base": "25.12.6"}]
         if method == "hosts":
             return [0, {"hosts": {"aa:bb:cc:00:00:01": {"ip": "192.168.1.100", "name": "pajisja-1"}, "aa:bb:cc:00:00:02": {"ip": "192.168.1.101", "name": ""}}}]
         if method == "setPassword":

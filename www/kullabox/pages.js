@@ -50,9 +50,11 @@ const FORMS = {
   admin: () => [
     { l: 'Vetëm HTTPS', p: 'uhttpd.main.redirect_https', t: 'bool', def: '0' }],
 };
-const SHARED = ['disabled', 'ssid', 'encryption', 'key', 'hidden', 'isolate', 'ieee80211r'];
+const SHARED = ['disabled', 'ssid', 'encryption', 'key', 'hidden', 'isolate', 'ieee80211r', 'ieee80211w', 'sae_pwe', 'mobility_domain', 'ft_over_ds', 'ft_psk_generate_local', 'dtim_period', 'multicast_to_unicast', 'disassoc_low_ack', 'wnm_sleep_mode'];
 function wifiFields(r, b, smart) {
-  const ch = b === '2.4G' ? [['auto', 'Automatik'], '1', '6', '11'] : [['auto', 'Automatik'], '36', '40', '44', '48', '149', '153', '157', '161'];
+  const ch = b === '2.4G'
+    ? [['auto', 'Automatik'], ['1', '1 (recommended)'], '2', '3', '4', '5', ['6', '6 (recommended)'], '7', '8', '9', '10', ['11', '11 (recommended)'], '12', '13']
+    : [['auto', 'Automatik'], '36', '40', '44', '48', ['52', '52 (DFS)'], ['56', '56 (DFS)'], ['60', '60 (DFS)'], ['64', '64 (DFS)'], ['100', '100 (DFS)'], ['104', '104 (DFS)'], ['108', '108 (DFS)'], ['112', '112 (DFS)'], ['116', '116 (DFS)'], ['132', '132 (DFS)'], ['136', '136 (DFS)'], ['140', '140 (DFS)'], '149', '153', '157', '161'];
   const hm = b === '2.4G' ? [['HE20', '802.11ax · 20 MHz'], ['HE40', '802.11ax · 40 MHz'], ['HT20', '802.11n · 20 MHz'], ['HT40', '802.11n · 40 MHz']]
     : [['HE80', '802.11ax · 80 MHz'], ['HE160', '802.11ax · 160 MHz'], ['HE40', '802.11ax · 40 MHz'], ['HE20', '802.11ax · 20 MHz'], ['VHT80', '802.11ac · 80 MHz'], ['VHT40', '802.11ac · 40 MHz'], ['HT40', '802.11n · 40 MHz']];
   return [
@@ -70,6 +72,22 @@ function wifiFields(r, b, smart) {
     { l: 'Ndaj klientët', p: `wireless.default_radio${r}.isolate`, t: 'bool', def: '0' },
     { l: '802.11r (roaming i shpejtë)', p: `wireless.default_radio${r}.ieee80211r`, t: 'bool', def: '0' }]
     .filter(f => !(smart && r === 1 && f.p.startsWith('wireless.default_radio') && SHARED.includes(f.p.split('.').pop())));
+}
+function wifiAdvFields(r, b, smart) {
+  const radioF = [
+    { l: 'Densiteti i qelizës', p: `wireless.radio${r}.cell_density`, t: 'sel', o: [['0', 'Fikur'], ['1', 'Normal'], ['2', 'I lartë'], ['3', 'Shumë i lartë']], def: '1' },
+    { l: 'Drejtësia e kohës së ajrit (Airtime)', p: `wireless.radio${r}.airtime_mode`, t: 'sel', o: [['0', 'Fikur'], ['1', 'Stacionet'], ['2', 'TX/RX'], ['3', 'Gjithë']], def: '0' },
+    { l: 'Ngjyra BSS (Wi-Fi 6 OBSS PD)', p: `wireless.radio${r}.he_bss_color`, t: 'num', ph: b === '2.4G' ? '13' : '37' },
+    ...(b === '5G' ? [{ l: 'Radar në sfond (Zero-Wait DFS)', p: `wireless.radio${r}.enable_background_radar`, t: 'bool', def: '1' }] : []),
+  ];
+  const ifaceF = (smart && r === 1) ? [] : [
+    { l: 'Mbrojtja e kornizave (802.11w PMF)', p: `wireless.default_radio${r}.ieee80211w`, t: 'sel', o: [['0', 'Fikur'], ['1', 'Opsionale'], ['2', 'E detyrueshme']], def: '1' },
+    { l: 'Periudha DTIM', p: `wireless.default_radio${r}.dtim_period`, t: 'num', def: '2' },
+    { l: 'Multicast në Unicast', p: `wireless.default_radio${r}.multicast_to_unicast`, t: 'bool', def: '0' },
+    { l: 'Shkëput në sinjal/ACK të dobët', p: `wireless.default_radio${r}.disassoc_low_ack`, t: 'bool', def: '1' },
+    { l: 'WNM Sleep Mode', p: `wireless.default_radio${r}.wnm_sleep_mode`, t: 'bool', def: '0' },
+  ];
+  return [...radioF, ...ifaceF];
 }
 const LISTS = {
   fwd: { config: 'firewall', type: 'redirect', title: 'rregull', filter: r => r.target !== 'SNAT' && r.name !== 'KullaBox-DMZ',
@@ -169,7 +187,7 @@ function panelPaint(st) {
     const g = document.querySelector(`.pj[data-port="${p.name}"]`); if (!g) continue;
     g.querySelector('.pj-led').classList.toggle('on', p.up);
     const c = document.querySelector(`.pinfo[data-port="${p.name}"]`);
-    if (c) c.innerHTML = `<b>${p.name.toUpperCase()}</b><span class="pill ${p.up ? 'ok' : 'offp'}">${p.up ? esc(p.speed || 'lidhur') : 'pa kabllo'}</span><span class="note">VLAN ${esc(p.vlan || '–')}</span>`;
+    if (c) c.innerHTML = `<b>${p.name.toUpperCase()}</b><span class="pill ${p.up ? 'ok' : 'offp'}">${p.up ? esc(p.speed || tr('lidhur')) : tr('pa kabllo')}</span><span class="note">VLAN ${esc(p.vlan || '–')}</span>`;
   }
 }
 async function panelHtml() {
@@ -207,16 +225,28 @@ async function pStatus() {
   const mem = info.memory || {}; const used = mem.total ? Math.round(100 * (mem.total - mem.available) / mem.total) : 0;
   let hosts = {}; try { hosts = (await K.plugin('hosts')).hosts || {}; } catch (e) { /* plugin missing */ }
   let about = {}; try { about = await K.plugin('about'); } catch (e) { /* plugin missing */ }
-  const port = RT.includes(mode) ? 'wan' : 'br-lan';
+  const rtTraffic = RT.includes(mode);
+  let apDevs = [];
+  if (!rtTraffic) { try { apDevs = ((await K.call('iwinfo', 'devices')).devices || []).filter(d => !/sta/i.test(d)); } catch (e) { /* no iwinfo */ } }
+  const portLabel = rtTraffic ? 'WAN' : (apDevs.length ? 'Wi-Fi' : 'br-lan');
   clearInterval(window.__trafficT);
   window.__trafficHist = window.__trafficHist || [];
   let prevSample = null;
   const paintTraffic = async () => {
     const svg = document.querySelector('#tspark'); if (!svg) { clearInterval(window.__trafficT); return; }
     try {
-      const dev = await K.call('network.device', 'status', { name: port });
-      const st = dev.statistics || {};
-      const rx = +(st.rx_bytes || 0), tx = +(st.tx_bytes || 0), now = Date.now();
+      let rx = 0, tx = 0;
+      if (rtTraffic) {
+        const st = (await K.call('network.device', 'status', { name: 'wan' })).statistics || {};
+        rx = +(st.rx_bytes || 0); tx = +(st.tx_bytes || 0);
+      } else if (apDevs.length) {
+        const res = await Promise.all(apDevs.map(d => K.call('network.device', 'status', { name: d }).catch(() => ({}))));
+        for (const r of res) { const st = r.statistics || {}; rx += +(st.tx_bytes || 0); tx += +(st.rx_bytes || 0); }
+      } else {
+        const st = (await K.call('network.device', 'status', { name: 'br-lan' })).statistics || {};
+        rx = +(st.rx_bytes || 0); tx = +(st.tx_bytes || 0);
+      }
+      const now = Date.now();
       if (prevSample && now > prevSample.t) {
         const dt = Math.max(0.5, (now - prevSample.t) / 1000);
         const dn = Math.max(0, (rx - prevSample.rx) * 8 / dt / 1e6);
@@ -239,7 +269,7 @@ async function pStatus() {
   setTimeout(paintTraffic, 80);
   window.__trafficT = setInterval(paintTraffic, 3000);
   return `<h2>Gjendja e sistemit</h2>${await panelHtml()}
-  <div class="card" style="margin-bottom:14px"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h4>Trafiku në kohë reale (${esc(port)})</h4><div class="row" style="gap:12px;font-family:var(--f-mono);font-size:12.5px;font-weight:700"><span id="tdn" style="color:#3b82f6">↓ –</span><span id="tup" style="color:#ff3d00">↑ –</span></div></div>
+  <div class="card" style="margin-bottom:14px"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h4>${esc(tr(rtTraffic ? 'Trafiku në kohë reale (WAN)' : 'Trafiku në kohë reale (Wi-Fi)'))}</h4><div class="row" style="gap:12px;font-family:var(--f-mono);font-size:12.5px;font-weight:700"><span id="tdn" style="color:#3b82f6">↓ –</span><span id="tup" style="color:#ff3d00">↑ –</span></div></div>
   <svg id="tspark" viewBox="0 0 600 80" class="spark" preserveAspectRatio="none"><text x="300" y="44" text-anchor="middle" fill="currentColor" opacity="0.45" font-size="12">…</text></svg></div>
   <div class="grid">
   ${RT.includes(mode) ? `<div class="card"><h4>Interneti (WAN)</h4><dl class="kv"><dt>Gjendja</dt><dd><span class="pill ${wan.up ? 'ok' : 'offp'}">${wan.up ? 'Lidhur' : 'Pa lidhje'}</span></dd>
@@ -256,37 +286,94 @@ async function pForm(key, fields, opts = {}) {
   return { html: `<h2>${TITLE[key] || key}</h2><div class="card">${f.html}</div>`, bind: () => { $('#save').onclick = () => run(() => f.save(), opts.risky ? 'U zbatua dhe u konfirmua' : 'U ruajt dhe u zbatua'); } };
 }
 async function pWireless() {
-  const kb = await K.get('kullabox').catch(() => ({})); const smart = (kb.wifi || {}).smart === '1';
+  const [kb, wlRaw, iwDevsR] = await Promise.all([K.get('kullabox').catch(() => ({})), K.get('wireless').catch(() => ({})), K.call('iwinfo', 'devices').catch(() => ({}))]);
+  const smart = (kb.wifi || {}).smart === '1';
+  const iwDevs = iwDevsR.devices || [];
+  const radioStat = async (bandKey, label, rIdx) => {
+    const dev = iwDevs.find(d => d.startsWith(bandKey === '2.4G' ? 'phy0' : 'phy1'));
+    let inf = {}, nCli = 0;
+    if (dev) {
+      inf = await K.call('iwinfo', 'info', { device: dev }).catch(() => ({}));
+      nCli = ((await K.call('iwinfo', 'assoclist', { device: dev }).catch(() => ({}))).results || []).length;
+    }
+    const on = (wlRaw[`default_radio${rIdx}`] || {}).disabled !== '1' && (wlRaw[`radio${rIdx}`] || {}).disabled !== '1';
+    const chTxt = inf.channel ? `CH ${inf.channel}${inf.frequency ? ` (${inf.frequency} MHz)` : ''}` : `CH ${(wlRaw[`radio${rIdx}`] || {}).channel || 'auto'}`;
+    return `<div class="card rfcard"><div class="row" style="justify-content:space-between"><b>${label} · ${esc(inf.ssid || (wlRaw[`default_radio${rIdx}`] || {}).ssid || '–')}</b><span class="pill ${on ? 'ok' : 'offp'}">${on ? tr('Ndezur') : tr('Fikur')}</span></div>
+      <div class="rfmeta"><span>${esc(chTxt)}</span><span>${esc(inf.htmode || (wlRaw[`radio${rIdx}`] || {}).htmode || '–')}</span><span>${inf.txpower != null ? `${inf.txpower} dBm` : 'Auto dBm'}</span>${inf.noise != null ? `<span>${esc(tr('Zhurma'))}: ${inf.noise} dBm</span>` : ''}<span>${nCli} ${esc(tr('Klientët Wi-Fi'))}</span></div></div>`;
+  };
+  const liveStrip = `<div class="rfgrid">${await radioStat('2.4G', 'Wi-Fi 2.4G', 0)}${await radioStat('5G', 'Wi-Fi 5G', 1)}</div>`;
   const a = await uciForm(wifiFields(0, '2.4G', smart)), b = await uciForm(wifiFields(1, '5G', smart), { prefix: 'g', saveId: 'save2' });
-  return { html: `<h2>Wi-Fi</h2><div class="card" style="margin-bottom:14px"><div class="form"><label>Smart Connect</label><div><label class="row" style="gap:8px"><input id="sc" type="checkbox" ${smart ? 'checked' : ''}> <span>${smart ? 'Ndezur' : 'Fikur'}</span></label><div class="note">Një emër dhe një fjalëkalim për të dy brezat; pajisjet zgjedhin vetë brezin (802.11k/v). Emri dhe fjalëkalimi merren nga 2.4G.</div></div><span></span><div><button class="btn" id="scs">Zbato</button></div></div></div>
-    <div class="grid"><div class="card"><h4>${smart ? 'Rrjeti Wi-Fi (2.4G + 5G) · radio 2.4G' : 'Wi-Fi 2.4G'}</h4>${a.html}</div><div class="card"><h4>${smart ? 'Radio 5G' : 'Wi-Fi 5G'}</h4>${smart ? '<p class="note">Smart Connect është ndezur: emri, fjalëkalimi dhe cilësimet e rrjetit merren nga 2.4G. Këtu ndryshon vetëm radioja 5G.</p>' : ''}${b.html}</div></div>`,
+  const aAdv = await uciForm(wifiAdvFields(0, '2.4G', smart), { prefix: 'aa', noBtn: true }), bAdv = await uciForm(wifiAdvFields(1, '5G', smart), { prefix: 'ba', noBtn: true });
+  const normalizeWifiIface = async sName => {
+    const w = await K.get('wireless'), s = w[sName] || {};
+    if (s.encryption && s.encryption !== 'none' && (!s.key || s.key.length < 8)) throw new Error('Shkruaj fjalëkalimin Wi-Fi (8–63 shenja)');
+    const patch = { ...encExtras(s.encryption) };
+    if (s.ieee80211r === '1') Object.assign(patch, { mobility_domain: s.mobility_domain || '4b4f', ft_over_ds: '0', ft_psk_generate_local: '1' });
+    if (Object.keys(patch).length) await K.set('wireless', sName, patch);
+    if (s.encryption === 'none') { for (const k of ['key', 'ieee80211w', 'sae_pwe']) await K.del('wireless', sName, k).catch(() => {}); }
+  };
+  return { html: `<h2>Wi-Fi</h2>${liveStrip}
+    <div class="card" style="margin-bottom:14px"><div class="form"><label>Smart Connect</label><div><label class="row" style="gap:8px"><input id="sc" type="checkbox" ${smart ? 'checked' : ''}> <span>${smart ? 'Ndezur' : 'Fikur'}</span></label><div class="note">Një emër dhe një fjalëkalim për të dy brezat; pajisjet zgjedhin vetë brezin (802.11k/v). Emri dhe fjalëkalimi merren nga 2.4G.</div></div><span></span><div><button class="btn" id="scs">Zbato</button></div></div></div>
+    <div class="grid"><div class="card"><h4>${smart ? 'Rrjeti Wi-Fi (2.4G + 5G) · radio 2.4G' : 'Wi-Fi 2.4G'}</h4>${a.html}<details class="wadv"><summary>${esc(tr('Cilësime të avancuara Wi-Fi 6 & Roaming'))}</summary>${aAdv.html}</details></div>
+      <div class="card"><h4>${smart ? 'Radio 5G' : 'Wi-Fi 5G'}</h4>${smart ? '<p class="note">Smart Connect është ndezur: emri, fjalëkalimi dhe cilësimet e rrjetit merren nga 2.4G. Këtu ndryshon vetëm radioja 5G.</p>' : ''}${b.html}<details class="wadv"><summary>${esc(tr('Cilësime të avancuara Wi-Fi 6 & Roaming'))}</summary>${bAdv.html}</details></div></div>
+    <div class="card" style="margin-top:14px"><div class="row" style="justify-content:space-between;margin-bottom:10px"><h4 style="margin:0">${esc(tr('Analizuesi i kanaleve RF'))}</h4><div class="row" style="gap:8px"><button class="btn ghost sm" id="rf24">${esc(tr('Skano 2.4 GHz'))}</button><button class="btn ghost sm" id="rf5">${esc(tr('Skano 5 GHz'))}</button></div></div><div id="rfres"><p class="note">${esc(tr('Skano'))}…</p></div></div>`,
     bind: () => {
+      const syncShared = async () => {
+        const w = await K.get('wireless'), s0 = w.default_radio0 || {};
+        const vals = Object.fromEntries(SHARED.filter(k => s0[k] !== undefined && !(k === 'key' && s0.encryption === 'none')).map(k => [k, s0[k]]));
+        await K.set('wireless', 'default_radio1', vals);
+        if (s0.encryption === 'none') { for (const k of ['key', 'ieee80211w', 'sae_pwe']) await K.del('wireless', 'default_radio1', k).catch(() => {}); }
+      };
       $('#scs').onclick = () => run(async () => {
-        const on = $('#sc').checked, w = await K.get('wireless'), s0 = w.default_radio0 || {};
-        if (kb.wifi) await K.set('kullabox', 'wifi', { smart: on ? '1' : '0' }); else await K.add('kullabox', 'kullabox', { smart: on ? '1' : '0' }, 'wifi');
+        const on = $('#sc').checked;
+        await kbSet('wifi', { smart: on ? '1' : '0' });
         for (const s of ['default_radio0', 'default_radio1']) await K.set('wireless', s, { ieee80211k: on ? '1' : '0', bss_transition: on ? '1' : '0' });
-        const syncShared = async () => {
-          const w = await K.get('wireless'), s0 = w.default_radio0 || {};
-          const vals = Object.fromEntries(SHARED.filter(k => !(k === 'key' && s0.encryption === 'none')).map(k => [k, s0[k] || (k === 'key' ? '' : '0')]));
-          await K.set('wireless', 'default_radio1', vals);
-          if (s0.encryption === 'none') await K.del('wireless', 'default_radio1', 'key').catch(() => {});
-        };
-        if (on) await syncShared();
+        if (on) { await normalizeWifiIface('default_radio0'); await syncShared(); }
         await K.apply(); setTimeout(render, 600);
       }, 'Smart Connect u zbatua');
       $('#sc').onchange = () => { $('#sc').nextElementSibling.textContent = tr($('#sc').checked ? 'Ndezur' : 'Fikur'); };
-      // with Smart Connect the 5G network follows the 2.4G one
       $('#save').onclick = () => run(async () => {
+        await aAdv.save();
         await a.save();
-        if (smart) {
-          const w = await K.get('wireless'), s0 = w.default_radio0 || {};
-          const vals = Object.fromEntries(SHARED.filter(k => !(k === 'key' && s0.encryption === 'none')).map(k => [k, s0[k] || (k === 'key' ? '' : '0')]));
-          await K.set('wireless', 'default_radio1', vals);
-          if (s0.encryption === 'none') await K.del('wireless', 'default_radio1', 'key').catch(() => {});
-          await K.apply();
-        }
+        await normalizeWifiIface('default_radio0');
+        if (smart) await syncShared();
+        await K.apply();
       }, smart ? 'Wi-Fi u ruajt për të dy brezat' : 'Wi-Fi 2.4G u ruajt');
-      $('#save2').onclick = () => run(() => b.save(), 'Wi-Fi 5G u ruajt');
+      $('#save2').onclick = () => run(async () => {
+        await bAdv.save();
+        await b.save();
+        if (!smart) await normalizeWifiIface('default_radio1');
+        await K.apply();
+      }, 'Wi-Fi 5G u ruajt');
+      const analyze = band => run(async () => {
+        $('#rfres').innerHTML = `<p class="note">${esc(tr('Duke lexuar…'))}</p>`;
+        const raw = await scan(band);
+        const candidates = band === '2.4' ? [1, 6, 11] : [36, 40, 44, 48, 52, 100];
+        const map = {}; candidates.forEach(c => map[c] = { count: 0, maxSig: -100 });
+        for (const ap of raw) {
+          const ch0 = +ap.channel;
+          if (!ch0) continue;
+          if (!map[ch0]) map[ch0] = { count: 0, maxSig: -100 };
+          map[ch0].count++; map[ch0].maxSig = Math.max(map[ch0].maxSig, ap.signal || -95);
+        }
+        const score = ch0 => {
+          const m = map[ch0] || { count: 0, maxSig: -100 };
+          const overlap = band === '2.4' ? raw.filter(ap => Math.abs((+ap.channel) - ch0) > 0 && Math.abs((+ap.channel) - ch0) <= 2).length * 0.5 : 0;
+          return (m.count + overlap) * 35 + Math.max(0, 100 + m.maxSig);
+        };
+        const best = candidates.slice().sort((x, y) => score(x) - score(y))[0];
+        const rows = Object.keys(map).map(Number).sort((x, y) => x - y);
+        $('#rfres').innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:10px"><div><b>${esc(tr('Kanali më i pastër'))}: CH ${best}</b> (${band === '2.4' ? '2.4 GHz' : '5 GHz'})</div><button class="btn sm" id="rfapply" data-b="${band}" data-ch="${best}">${esc(tr('Zbato kanalin më të mirë'))}</button></div>
+          <div class="scroll"><table><tr><th>${esc(tr('Kanali'))}</th><th>${esc(tr('Fqinjë'))}</th><th>${esc(tr('Sinjali më i fortë'))}</th><th>${esc(tr('Ngarkesa e kanalit'))}</th></tr>
+          ${rows.map(c => { const info = map[c], load = Math.min(100, info.count * 25 + (info.count ? Math.max(0, 100 + info.maxSig) : 0)); return `<tr><td><b>CH ${c}</b></td><td>${info.count}</td><td>${info.count ? `${info.maxSig} dBm` : '–'}</td><td><span class="chbar"><i style="width:${load}%" class="${load >= 60 ? 'busy' : ''}"></i></span>${load}%</td></tr>`; }).join('')}</table></div>`;
+        $('#rfapply').onclick = () => run(async () => {
+          const b0 = $('#rfapply').dataset.b, chBest = $('#rfapply').dataset.ch;
+          await K.set('wireless', b0 === '2.4' ? 'radio0' : 'radio1', { channel: String(chBest) });
+          await K.apply();
+        }, 'U ruajt dhe u zbatua');
+      }, null);
+      $('#rf24').onclick = () => analyze('2.4');
+      $('#rf5').onclick = () => analyze('5');
     } };
 }
 async function pList(key) {
@@ -320,11 +407,11 @@ async function pVlan() {
     if (!tb) return;
     tb.innerHTML = `<tr><th>VLAN</th>${P.map(p => `<th>${esc(p.label)}</th>`).join('')}</tr>${V.map(v => `<tr><td><b>${v.vid}</b> · ${esc(v.name || '')}</td>${P.map(p => `<td>${cell(v, p.name)}</td>`).join('')}</tr>`).join('')}`;
     tb.querySelectorAll('[data-v]').forEach(b => b.onclick = () => {
-      const v = window._vl.find(x => String(x.vid) === b.dataset.v), p = b.dataset.p, wifi = p.startsWith('wifi');
+      const v = window._vl.find(x => String(x.vid) === b.dataset.v), p = b.dataset.p, wifi = p.startsWith('default_radio') || WIFI.some(w => w[0] === p);
       const s = (v.ports[p] || ''), n = s === '' ? 'u' : (s === 'u' && !wifi ? 't' : '');
       if (n === 'u') window._vl.forEach(o => { if (o !== v && o.ports[p] === 'u') o.ports[p] = ''; });
       v.ports[p] = n;
-      document.querySelectorAll(`[data-p="${p}"]`).forEach(o => { const ov = window._vl.find(x => String(x.vid) === o.dataset.v); const os = ov.ports[p] || ''; o.className = `cell ${os}`; o.textContent = os === 'u' ? 'pa tag' : os === 't' ? 'me tag' : '–'; });
+      document.querySelectorAll(`[data-p="${p}"]`).forEach(o => { const ov = window._vl.find(x => String(x.vid) === o.dataset.v); const os = ov.ports[p] || ''; o.className = `cell ${os}`; o.textContent = tr(os === 'u' ? 'pa tag' : os === 't' ? 'me tag' : '–'); });
     });
   };
   return { html: `<h2>VLAN dhe portat <span class="pill newp">e re</span></h2>
@@ -641,7 +728,8 @@ async function render() {
     m.querySelectorAll('[data-needmode]').forEach(b => b.onclick = () => toast(`Kjo faqe është vetëm në mënyrën ${MODES[b.dataset.needmode]}. Mënyra ndryshohet te Konfigurimi i shpejtë.`));
     m.querySelectorAll('[data-sub-go]').forEach(b => b.onclick = () => go(b.dataset.goP || 'avancuara', b.dataset.subGo));
     m.querySelectorAll('[data-back]').forEach(b => b.onclick = () => go(b.dataset.back, b.dataset.backsub || null));
-    m.querySelectorAll('input[type=checkbox]').forEach(c => c.addEventListener('change', () => { const s = c.parentElement.querySelector('span'); if (s) s.textContent = c.checked ? 'Ndezur' : 'Fikur'; }));
+    m.querySelectorAll('input[type=checkbox]').forEach(c => c.addEventListener('change', () => { const s = c.parentElement.querySelector('span'); if (s) s.textContent = tr(c.checked ? 'Ndezur' : 'Fikur'); }));
+    m.querySelectorAll('.pwtog').forEach(b => b.onclick = () => { const i = document.getElementById(b.dataset.pw); if (!i) return; i.type = i.type === 'password' ? 'text' : 'password'; b.textContent = tr(i.type === 'password' ? 'SHOW' : 'HIDE'); });
     if (r.bind) r.bind();
   } catch (e) { m.innerHTML = `<div class="card"><p>S'u lexua: ${esc(e.message)}</p></div>`; }
 }

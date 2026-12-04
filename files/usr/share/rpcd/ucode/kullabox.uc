@@ -24,11 +24,12 @@ function fetchLatest(repo) {
 		for (let a in (rel.assets || [])) { if (a.name == 'latest.json') lj = a.url; else bins[a.name] = a.url; }
 		if (!lj) return { err: 'release without latest.json' };
 		const r2 = sh(`uclient-fetch -T 20 ${OCTET} -O /tmp/kb-latest.json ${lj} 2>&1`);
-		try { const j = json(readfile('/tmp/kb-latest.json') || ''); return { j: j, bin: bins[j.file] }; } catch (e) { err = 'latest.json: ' + (trim(r2.output) || 'exit ' + r2.code); }
+		try { const j = json(readfile('/tmp/kb-latest.json') || ''); unlink('/tmp/kb-release.json'); unlink('/tmp/kb-latest.json'); return { j: j, bin: bins[j.file] }; } catch (e) { err = 'latest.json: ' + (trim(r2.output) || 'exit ' + r2.code); }
 	}
+	unlink('/tmp/kb-release.json'); unlink('/tmp/kb-latest.json');
 	return { err: substr(err, -200) };
 }
-const q = s => "'" + replace(s, "'", "'\''") + "'";
+const q = s => "'" + replace(s, "'", "'\\''") + "'";
 // SHA-256 of a PEM certificate's DER, as OpenVPN shows fingerprints (AA:BB:...)
 function fp(pem) {
 	const h = trim(sh(`sed -n '/BEGIN/,/END/p' ${pem} | grep -v -- '-----' | base64 -d | sha256sum | cut -d' ' -f1`).output);
@@ -151,8 +152,8 @@ const methods = {
 			const repo = trim(sh('uci -q get kullabox.main.repo').output);
 			if (!match(repo, /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/)) return { error: 'no repo' };
 			unlink('/tmp/kb-releases.json');
-			const r = sh(`uclient-fetch -T 20 -O /tmp/kb-releases.json 'https://api.github.com/repos/${repo}/releases?per_page=15' 2>&1`);
-			let l; try { l = json(readfile('/tmp/kb-releases.json') || ''); } catch (e) { return { error: trim(r.output) || 'no answer' }; }
+			const r = sh(`uclient-fetch -T 20 -O /tmp/kb-releases.json 'https://api.github.com/repos/${repo}/releases?per_page=3' 2>&1`);
+			let l; try { l = json(readfile('/tmp/kb-releases.json') || ''); unlink('/tmp/kb-releases.json'); } catch (e) { unlink('/tmp/kb-releases.json'); return { error: trim(r.output) || 'no answer' }; }
 			return { releases: map(filter(l, x => !x.draft), x => ({ name: x.name, date: substr(x.published_at || '', 0, 10), notes: x.body || '' })) };
 		}
 	},
@@ -324,7 +325,7 @@ const methods = {
 			if (!(port >= 1 && port <= 65535) || !match(a.subnet, /^10\.\d+\.\d+\.0$/)) return { result: false, error: 'bad port or subnet' };
 			sh('mkdir -p /etc/openvpn/kb && chmod 700 /etc/openvpn/kb');
 			if (!stat('/etc/openvpn/kb/server.crt'))
-				sh('px5g selfsigned -newkey ec -pkeyopt ec_paramgen_curve:P-256 -keyout /etc/openvpn/kb/server.key -out /etc/openvpn/kb/server.crt -subj /CN=KullaBox-VPN -days 3650 >/dev/null 2>&1');
+				sh('px5g selfsigned -newkey ec -pkeyopt ec_paramgen_curve:P-256 -keyout /etc/openvpn/kb/server.key -out /etc/openvpn/kb/server.crt -subj /CN=KullaOS-VPN -days 3650 >/dev/null 2>&1');
 			writefile('/etc/openvpn/kb/settings', `${port} ${proto} ${a.subnet}\n`);
 			ovpnWrite();
 			sh(`uci -q set openvpn.kbserver=openvpn; uci set openvpn.kbserver.config=/etc/openvpn/kb/server.conf; uci set openvpn.kbserver.enabled=${a.on ? 1 : 0}; uci commit openvpn; /etc/init.d/openvpn restart >/dev/null 2>&1`);
@@ -360,16 +361,22 @@ const methods = {
 	},
 	// L2TP server (xl2tpd, without IPsec) with its own users
 	l2tpServer: {
-		args: { on: false, local: '10.9.0.1', start: '10.9.0.10', end: '10.9.0.50', users: [] },
+		args: { on: false, local: '10.9.0.1', start: '10.9.0.10', end: '10.9.0.50', users: [], keepUsers: false },
 		call: function(req) {
 			const a = req.args;
 			for (let x in [a.local, a.start, a.end]) if (!match(x, /^(\d{1,3}\.){3}\d{1,3}$/)) return { result: false, error: 'bad address' };
-			writefile('/etc/xl2tpd/xl2tpd.conf', `[global]\nport = 1701\n\n[lns default]\nip range = ${a.start}-${a.end}\nlocal ip = ${a.local}\nrequire chap = yes\nrefuse pap = yes\nrequire authentication = yes\nname = KullaBox\npppoptfile = /etc/ppp/options.xl2tpd\nlength bit = yes\n`);
+			writefile('/etc/xl2tpd/xl2tpd.conf', `[global]\nport = 1701\n\n[lns default]\nip range = ${a.start}-${a.end}\nlocal ip = ${a.local}\nrequire chap = yes\nrefuse pap = yes\nrequire authentication = yes\nname = KullaOS\npppoptfile = /etc/ppp/options.xl2tpd\nlength bit = yes\n`);
 			writefile('/etc/ppp/options.xl2tpd', 'ms-dns ' + a.local + '\nnoccp\nauth\nmtu 1400\nmru 1400\nproxyarp\nlcp-echo-interval 30\nlcp-echo-failure 4\n');
-			const keep = filter(split(readfile('/etc/ppp/chap-secrets') || '', '\n'), l => l != '' && !match(l, /#kb-l2tp$/));
-			for (let u in (a.users || [])) {
-				if (!match(u.user, /^[A-Za-z0-9_.-]{1,32}$/) || !match(u.pass, /^[^\s"#]{8,64}$/)) return { result: false, error: 'bad user or password' };
-				push(keep, `${u.user} * "${u.pass}" * #kb-l2tp`);
+			const allChap = split(readfile('/etc/ppp/chap-secrets') || '', '\n');
+			let keep;
+			if (a.keepUsers && !length(a.users || [])) {
+				keep = filter(allChap, l => l != '');
+			} else {
+				keep = filter(allChap, l => l != '' && !match(l, /#kb-l2tp$/));
+				for (let u in (a.users || [])) {
+					if (!match(u.user, /^[A-Za-z0-9_.-]{1,32}$/) || !match(u.pass, /^[^\s"#]{8,64}$/)) return { result: false, error: 'bad user or password' };
+					push(keep, `${u.user} * "${u.pass}" * #kb-l2tp`);
+				}
 			}
 			writefile('/etc/ppp/chap-secrets', join('\n', keep) + '\n');
 			sh(`/etc/init.d/xl2tpd ${a.on ? 'enable' : 'disable'}; /etc/init.d/xl2tpd ${a.on ? 'restart' : 'stop'} >/dev/null 2>&1`);

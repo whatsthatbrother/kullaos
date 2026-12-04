@@ -233,19 +233,19 @@ const FEAT = {
         for (const x of byType(fw, 'rule').filter(x => x.name === 'KB-Admin-MAC' || x.name === 'KB-Admin-Other')) await K.del('firewall', x['.name']);
         const macs = $('#am').value.split(/[\s,]+/).map(x => x.trim().toLowerCase()).filter(Boolean);
         for (const m of macs) if (!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(m)) throw new Error(`MAC e pavlefshme: ${m}`);
-        if (macs.length) { for (const m of macs) await K.add('firewall', 'rule', { name: 'KB-Admin-MAC', src: 'lan', src_mac: m, proto: ['tcp'], dest_port: '22 80 443', target: 'ACCEPT' }); await K.add('firewall', 'rule', { name: 'KB-Admin-Other', src: 'lan', proto: ['tcp'], dest_port: '22 80 443', target: 'REJECT' }); }
+        if (macs.length) { for (const m of macs) await K.add('firewall', 'rule', { name: 'KB-Admin-MAC', src: 'lan', src_mac: m, proto: ['tcp'], dest_port: ['22', '80', '443'], target: 'ACCEPT' }); await K.add('firewall', 'rule', { name: 'KB-Admin-Other', src: 'lan', proto: ['tcp'], dest_port: ['22', '80', '443'], target: 'REJECT' }); }
         await K.apply(macs.length > 0);
       }, 'Administrimi u ruajt'); } };
   },
   // ---------------- System time (zone, NTP, by hand) ----------------
   async time() {
     const sys = await K.get('system'); const s = byType(sys, 'system')[0] || {}; const ntp = sys.ntp || {};
-    const zones = [['Europe/Belgrade', 'Europe/Belgrade (UTC+1)', 'CET-1CEST,M3.5.0,M10.5.0/3'], ['Europe/Tirane', 'Europe/Tirane (UTC+1)', 'CET-1CEST,M3.5.0,M10.5.0/3'], ['Europe/Berlin', 'Europe/Berlin (UTC+1)', 'CET-1CEST,M3.5.0,M10.5.0/3'], ['Europe/London', 'Europe/London', 'GMT0BST,M3.5.0/1,M10.5.0'], ['UTC', 'UTC', 'UTC']];
-    return { html: `<h2>Ora e sistemit</h2><div class="card">${form([field('Ora tani', `<b>${new Date().toLocaleString('sq')}</b> <span class="note">(e këtij kompjuteri)</span>`), field('Zona kohore', sel('tz', zones.map(z => [z[0], z[1]]), s.zonename || 'UTC')), field('Ora nga interneti (NTP)', cb('tn', ntp.enabled !== '0')), field('Vendose me dorë', inp('tm', '', 'YYYY-MM-DD HH:MM'), 'Vetëm kur s\'ka internet; bosh = mos e ndrysho.')])}
+    const zones = [['Europe/Belgrade', 'Europe/Belgrade (UTC+1)', 'CET-1CEST,M3.5.0,M10.5.0/3'], ['Europe/Tirane', 'Europe/Tirane (UTC+1)', 'CET-1CEST,M3.5.0,M10.5.0/3'], ['Europe/Berlin', 'Europe/Berlin (UTC+1)', 'CET-1CEST,M3.5.0,M10.5.0/3'], ['Europe/London', 'Europe/London', 'GMT0BST,M3.5.0/1,M10.5.0'], ['America/New_York', 'America/New_York (UTC-5)', 'EST5EDT,M3.2.0,M11.1.0'], ['UTC', 'UTC', 'UTC']];
+    return { html: `<h2>Ora e sistemit</h2><div class="card">${form([field('Ora tani', `<b>${new Date().toLocaleString(getLang() === 'en' ? 'en-GB' : 'sq')}</b> <span class="note">(e këtij kompjuteri)</span>`), field('Zona kohore', sel('tz', zones.map(z => [z[0], z[1]]), s.zonename || 'UTC')), field('Ora nga interneti (NTP)', cb('tn', ntp.enabled !== '0')), field('Vendose me dorë', inp('tm', '', 'YYYY-MM-DD HH:MM'), 'Vetëm kur s\'ka internet; bosh = mos e ndrysho.')])}
       <div class="row" style="margin-top:12px"><button class="btn ghost" id="tsync">Merr orën nga ky kompjuter</button></div></div>`,
       bind: () => {
         $('#save').onclick = () => run(async () => {
-          const z = zones.find(x => x[0] === $('#tz').value); await K.set('system', s['.name'], { zonename: z[0], timezone: z[2] }); await K.set('system', 'ntp', { enabled: $('#tn').checked ? '1' : '0' });
+          const z = zones.find(x => x[0] === $('#tz').value) || ['UTC', 'UTC', 'UTC']; await K.set('system', s['.name'], { zonename: z[0], timezone: z[2] }); await K.set('system', 'ntp', { enabled: $('#tn').checked ? '1' : '0' });
           const m = $('#tm').value.trim(); if (m) { const r = await K.plugin('setTime', { time: m }); if (!r.result) throw new Error('Ora duhet YYYY-MM-DD HH:MM'); }
           await K.apply();
         }, 'Ora u ruajt');
@@ -306,9 +306,12 @@ const FEAT = {
     const fw = await K.get('firewall'); const d = byType(fw, 'defaults')[0] || {}; const ping = byType(fw, 'rule').find(r => r.name === 'Allow-Ping');
     const wz = byType(fw, 'zone').find(z => z.name === 'wan') || {};
     return { html: `<h2>Firewall</h2><div class="card">${form([field('Firewall (SPI)', cb('fs', wz.input !== 'ACCEPT'), 'Bllokon lidhjet e paftuara nga interneti.'), field('Mbrojtja nga SYN flood', cb('ff', d.synflood_protect !== '0')),
-      field('Përgjigju ping-ut nga interneti', cb('fp', ping && ping.enabled !== '0'))])}</div>`,
+      field('Përgjigju ping-ut nga interneti', cb('fp', ping && ping.enabled !== '0')),
+      field('Përshpejtimi Software Flow Offloading', cb('fo', d.flow_offloading === '1')),
+      field('Përshpejtimi Hardware Flow Offloading', cb('fh', d.flow_offloading_hw === '1'), 'Përshpejton trafikun NAT me shpejtësi maksimale në harduer (çaktivizoni nëse përdorni kufizime QoS sipas IP-së).')])}</div>`,
       bind: () => { $('#save').onclick = () => run(async () => {
-        await K.set('firewall', d['.name'], { synflood_protect: $('#ff').checked ? '1' : '0' });
+        const hw = $('#fh').checked, sw = $('#fo').checked || hw;
+        await K.set('firewall', d['.name'], { synflood_protect: $('#ff').checked ? '1' : '0', flow_offloading: sw ? '1' : '0', flow_offloading_hw: hw ? '1' : '0' });
         if (wz['.name']) await K.set('firewall', wz['.name'], { input: $('#fs').checked ? 'REJECT' : 'ACCEPT', forward: $('#fs').checked ? 'REJECT' : 'ACCEPT' });
         if (ping) await K.set('firewall', ping['.name'], { enabled: $('#fp').checked ? '1' : '0' });
         else if ($('#fp').checked) await K.add('firewall', 'rule', { name: 'Allow-Ping', src: 'wan', proto: ['icmp'], icmp_type: ['echo-request'], family: 'ipv4', target: 'ACCEPT' });
@@ -329,10 +332,16 @@ const FEAT = {
       let ssid = ''; try { ssid = (await K.call('iwinfo', 'info', { device: d })).ssid || ''; } catch (e) { /* no info */ }
       // hostapd on 25.12 has no connected time; iwinfo's station list does
       let al = []; try { al = (await K.call('iwinfo', 'assoclist', { device: d })).results || []; } catch (e) { /* none */ }
-      for (const st of al) { const m = Object.keys(cl).find(k => k.toLowerCase() === String(st.mac).toLowerCase()); if (m && !cl[m].connected_time) cl[m].connected_time = st.connected_time || st.connected || 0; }
+      for (const st of al) {
+        const m = Object.keys(cl).find(k => k.toLowerCase() === String(st.mac).toLowerCase());
+        if (m) {
+          if (!cl[m].connected_time) cl[m].connected_time = st.connected_time || st.connected || 0;
+          if (!cl[m].rate && (st.tx_rate || st.rx_rate)) cl[m].rate = { tx: st.tx_rate || 0, rx: st.rx_rate || 0 };
+        }
+      }
       for (const [mac, c] of Object.entries(cl)) rows.push({ dev: d, mac: mac.toLowerCase(), c, ssid, band: d.startsWith('phy0') ? '2.4 GHz' : '5 GHz' });
     }
-    const blocked = [...new Set(['default_radio0', 'default_radio1'].flatMap(s => wl[s] && wl[s].macfilter === 'deny' ? asList(wl[s].maclist) : []))];
+    const blocked = [...new Set(Object.values(wl).filter(s => s && s['.type'] === 'wifi-iface' && s.mode === 'ap' && s.macfilter === 'deny').flatMap(s => asList(s.maclist).map(m => m.toLowerCase())))];
     const mb = b => b >= 1073741824 ? `${(b / 1073741824).toFixed(2)} GB` : b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.round(b / 1024)} KB`;
     const dur = s => s >= 86400 ? `${Math.floor(s / 86400)}d ${Math.floor(s % 86400 / 3600)}h` : s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m` : `${Math.floor(s / 60)}m ${s % 60}s`;
     const std = c => c.he ? 'Wi-Fi 6' : c.vht ? 'Wi-Fi 5' : c.ht ? 'Wi-Fi 4' : 'Wi-Fi';
@@ -345,7 +354,7 @@ const FEAT = {
       ${rows.length ? rows.map(r => { const h = hosts[r.mac] || {}; const dn = names[macKey(r.mac)] || h.name || ''; const c = r.c; const e = exp(c.signal); return `<tr data-mac="${r.mac}">
         <td><div class="cl-name"><span class="cl-dot"></span><span class="cl-ic">${devIcon}</span><div><b>${esc(dn || 'Pa emër')}</b><small>${esc(r.mac)}</small></div></div></td>
         <td class="note">${esc(macVendor(r.mac))}</td>
-        <td>${r.band}, ${std(c)}</td>
+        <td>${r.band}, ${std(c)}${c.rate && (c.rate.tx || c.rate.rx) ? `<br><small class="note">${Math.round((c.rate.tx || 0) / 1000)}/${Math.round((c.rate.rx || 0) / 1000)} Mbps</small>` : ''}</td>
         <td>${esc(h.ip || '–')}</td>
         <td>${esc(r.ssid || '–')}</td>
         <td>${e == null ? '–' : `<span class="cl-exp ${expCls(e)}">${e}%</span><small class="note"> ${c.signal} dBm</small>`}</td>
@@ -361,9 +370,9 @@ const FEAT = {
       <div class="row" style="margin-top:12px"><input id="bm" placeholder="aa:bb:cc:dd:ee:ff" style="max-width:220px"><button class="btn ghost" id="badd">Blloko MAC</button><button class="btn ghost" id="cref">Rifresko</button></div></div>`,
       bind: () => {
         const setBlock = async (mac, on) => {
-          const w = await K.get('wireless');
+          const mc = mac.toLowerCase(), w = await K.get('wireless');
           for (const s of Object.keys(w).filter(k => w[k]['.type'] === 'wifi-iface' && w[k].mode === 'ap')) {
-            const l = asList(w[s].maclist).filter(x => x !== mac); if (on) l.push(mac);
+            const l = asList(w[s].maclist).filter(x => x.toLowerCase() !== mc); if (on) l.push(mc);
             if (l.length) await K.set('wireless', s, { macfilter: 'deny', maclist: l }); else { await K.del('wireless', s, 'macfilter').catch(() => {}); await K.del('wireless', s, 'maclist').catch(() => {}); }
           }
           await K.apply();
@@ -386,12 +395,13 @@ const FEAT = {
           run(async () => {
             const w = await K.get('wireless'); let ch = false;
             for (const s of Object.keys(w).filter(k => w[k]['.type'] === 'wifi-iface')) {
-              const l = asList(w[s].maclist); if (!l.includes(m)) continue;
-              const n = l.filter(x => x !== m); ch = true;
+              const l = asList(w[s].maclist); if (!l.some(x => x.toLowerCase() === m)) continue;
+              const n = l.filter(x => x.toLowerCase() !== m); ch = true;
               if (n.length) await K.set('wireless', s, { maclist: n }); else { await K.del('wireless', s, 'macfilter').catch(() => {}); await K.del('wireless', s, 'maclist').catch(() => {}); }
             }
             const dh = await K.get('dhcp');
             for (const [k, v] of Object.entries(dh)) if (v['.type'] === 'host' && asList(v.mac).map(x => x.toLowerCase()).includes(m)) { await K.del('dhcp', k); ch = true; }
+            if (kb.names && kb.names[macKey(m)]) { await K.del('kullabox', 'names', macKey(m)).catch(() => {}); ch = true; }
             if (ch) await K.apply();
             await K.plugin('forget', { mac: m }).catch(() => {});
             delete (window.__kbRates || {})[m];
@@ -447,15 +457,15 @@ const FEAT = {
         $('#lsave').onclick = () => run(async () => {
           const on = $('#lon').checked, [st, en] = $('#lra').value.trim().split('-').map(x => x.trim());
           const users = $('#lus').value.split('\n').map(l => l.trim().split(/\s+/)).filter(x => x[0] && x[1] && x[1] !== '********').map(([user, pass]) => ({ user, pass }));
-          if ($('#lus').value.includes('********') && !users.length) throw new Error('Shkruaj përsëri fjalëkalimet e përdoruesve');
-          const r = await K.plugin('l2tpServer', { on, local: $('#llo').value.trim(), start: st, end: en, users }); if (!r.result) throw new Error(r.error || 'L2TP s\'u ruajt');
+          const hasMask = $('#lus').value.includes('********') && !users.length;
+          const r = await K.plugin('l2tpServer', { on, local: $('#llo').value.trim(), start: st, end: en, users, keepUsers: hasMask }); if (!r.result) throw new Error(r.error || 'L2TP s\'u ruajt');
           await rule('KB-L2TP', ['udp'], 1701, on); await zone(); await K.apply();
         }, 'Serveri L2TP u ruajt');
         $('#psave').onclick = () => run(async () => {
           const on = $('#pon').checked; if (!pp.pptpd) await K.add('pptpd', 'service', {}, 'pptpd');
           await K.set('pptpd', 'pptpd', { enabled: on ? '1' : '0', localip: $('#plo').value.trim(), remoteip: $('#pra').value.trim() });
           const u = $('#pus').value.trim(), pw = $('#pps').value;
-          if (u) { if (pw && (pw.length < 8 || pw.length > 64)) throw new Error('Fjalëkalimi 8–64 shenja'); for (const l of ppl) await K.del('pptpd', l['.name']); if (pw) await K.add('pptpd', 'login', { username: u, password: pw }); }
+          if (u && pw) { if (pw.length < 8 || pw.length > 64) throw new Error('Fjalëkalimi 8–64 shenja'); for (const l of ppl) await K.del('pptpd', l['.name']); await K.add('pptpd', 'login', { username: u, password: pw }); }
           await rule('KB-PPTP', ['tcp'], 1723, on); await zone(); await K.apply();
         }, 'Serveri PPTP u ruajt');
       } };
@@ -488,7 +498,7 @@ const FEAT = {
         await up('kbnet', 'tunnel', { local_subnet: [ln], remote_subnet: [rn], crypto_proposal: ['kbprop'], mode: 'start' });
         const rv = { enabled: on ? '1' : '0', gateway: gw, authentication_method: 'psk', tunnel: ['kbnet'], crypto_proposal: ['kbprop'], keyexchange: 'ikev2', dpdaction: $('#idp').value, dpddelay: '30s' }; if (pk) rv.pre_shared_key = pk;
         await up('kbsite', 'remote', rv);
-        const f = await K.get('firewall'); for (const [nm, pr, pt] of [['KB-IPSec-IKE', ['udp'], '500 4500'], ['KB-IPSec-ESP', ['esp'], '']]) { const x = byType(f, 'rule').find(y => y.name === nm); const v = { name: nm, src: 'wan', proto: pr, target: 'ACCEPT', enabled: on ? '1' : '0', ...(pt ? { dest_port: pt } : {}) }; if (x) await K.set('firewall', x['.name'], v); else await K.add('firewall', 'rule', v); }
+        const f = await K.get('firewall'); for (const [nm, pr, pt] of [['KB-IPSec-IKE', ['udp'], ['500', '4500']], ['KB-IPSec-ESP', ['esp'], '']]) { const x = byType(f, 'rule').find(y => y.name === nm); const v = { name: nm, src: 'wan', proto: pr, target: 'ACCEPT', enabled: on ? '1' : '0', ...(pt ? { dest_port: pt } : {}) }; if (x) await K.set('firewall', x['.name'], v); else await K.add('firewall', 'rule', v); }
         await K.apply();
       }, 'IPSec u ruajt'); } };
   },
@@ -515,8 +525,9 @@ const FEAT = {
 async function downloadReport() {
   try {
     const [b, i, log] = await Promise.all([K.call('system', 'board'), K.call('system', 'info'), exec('/sbin/logread', ['-l', '500'])]);
-    const txt = `KullaOS - raporti\n${new Date().toString()}\n\nDiagnoza: ${JSON.stringify(window._diag || {})}\nPajisja: ${b.model || ''} · ${(await K.plugin('about').catch(() => ({}))).version || 'KullaOS'}\nNdezur prej: ${i.uptime} s\n\nRegjistri:\n${log}`;
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'text/plain' })); a.download = `kullaos-raporti-${new Date().toISOString().slice(0, 10)}.txt`; a.click();
+    const en = getLang() === 'en';
+    const txt = `${en ? 'KullaOS Support Report' : 'KullaOS - raporti'}\n${new Date().toString()}\n\n${en ? 'Diagnosis' : 'Diagnoza'}: ${JSON.stringify(window._diag || {})}\n${en ? 'Device' : 'Pajisja'}: ${b.model || ''} · ${(await K.plugin('about').catch(() => ({}))).version || 'KullaOS'}\n${en ? 'Uptime' : 'Ndezur prej'}: ${i.uptime} s\n\n${en ? 'System Log' : 'Regjistri'}:\n${log}`;
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'text/plain' })); a.download = `${en ? 'kullaos-report' : 'kullaos-raporti'}-${new Date().toISOString().slice(0, 10)}.txt`; a.click();
   } catch (e) { toast(e.message); }
 }
 // save a device nickname in kullabox.names (works on OpenWrt 25 immediately without rpcd changes)

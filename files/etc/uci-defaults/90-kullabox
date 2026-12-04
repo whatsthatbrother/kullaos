@@ -20,8 +20,29 @@ fi
 # the Wi-Fi client IP table starts at every boot
 /etc/init.d/kb-seen enable 2>/dev/null; /etc/init.d/kb-seen start 2>/dev/null
 /etc/init.d/kb-led enable 2>/dev/null; /etc/init.d/kb-led start 2>/dev/null
-# 1.31 could leave macfilter=disable after an unblock; OpenWrt 25 accepts only allow/deny and then starts no Wi-Fi
+# 1.31 could leave macfilter=disable after an unblock; invalid MAC filter prevents Wi-Fi startup
 for o in $(uci -q show wireless | grep "macfilter='disable'" | cut -d= -f1); do uci -q delete "$o"; done; uci -q commit wireless
+# Enable multi-core packet steering and sensible Wi-Fi 6 defaults if unset (preserve existing user settings)
+[ -n "$(uci -q get network.@globals[0].packet_steering)" ] || { uci -q set network.@globals[0].packet_steering=1 && uci commit network; }
+kb_wset() { [ -n "$(uci -q get "$1")" ] || uci -q set "$1=$2"; }
+if [ -n "$(uci -q get wireless.radio0)" ]; then
+  kb_wset wireless.radio0.he_bss_color 13
+  kb_wset wireless.radio0.he_bss_color_enabled 1
+  kb_wset wireless.radio0.he_su_beamformer 1
+  kb_wset wireless.radio0.he_su_beamformee 1
+  kb_wset wireless.radio0.he_mu_beamformer 1
+  kb_wset wireless.radio0.cell_density 1
+fi
+if [ -n "$(uci -q get wireless.radio1)" ]; then
+  kb_wset wireless.radio1.he_bss_color 37
+  kb_wset wireless.radio1.he_bss_color_enabled 1
+  kb_wset wireless.radio1.he_su_beamformer 1
+  kb_wset wireless.radio1.he_su_beamformee 1
+  kb_wset wireless.radio1.he_mu_beamformer 1
+  kb_wset wireless.radio1.cell_density 1
+  kb_wset wireless.radio1.enable_background_radar 1
+fi
+uci -q commit wireless
 # root logs in with the KullaBox rights as well
 uci -q del_list rpcd.@login[0].read='kullabox'; uci -q add_list rpcd.@login[0].read='kullabox'
 uci -q del_list rpcd.@login[0].write='kullabox'; uci -q add_list rpcd.@login[0].write='kullabox'
