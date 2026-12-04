@@ -9,7 +9,7 @@ iwinfo devices/scan, luci-rpc, luci setPassword and file exec (canned output). T
 """
 import copy, http.server, json, os, sys, time, uuid
 
-ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "www")
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "www", "kullabox")
 CONF = {
     "network": {
         "loopback": {".type": "interface", "device": "lo", "proto": "static", "ipaddr": "127.0.0.1", "netmask": "255.0.0.0"},
@@ -177,7 +177,7 @@ def call(sid, obj, method, p):
         return [0, {"AA:BB:CC:00:00:01": {"ipaddrs": ["192.168.1.100"], "name": "pajisja-1"}, "AA:BB:CC:00:00:02": {"ipaddrs": ["192.168.1.101"]}}]
     if obj == "kullabox":
         if method == "about":
-            return [0, {"version": "KullaOS 1.32", "base": "25.12.6"}]
+            return [0, {"version": "KullaOS 1.34", "base": "25.12.6"}]
         if method == "hosts":
             return [0, {"hosts": {"aa:bb:cc:00:00:01": {"ip": "192.168.1.100", "name": "pajisja-1"}, "aa:bb:cc:00:00:02": {"ip": "192.168.1.101", "name": ""}}}]
         if method == "setPassword":
@@ -265,8 +265,8 @@ class H(http.server.SimpleHTTPRequestHandler):
         if self.path == "/__state":
             b = json.dumps({"conf": CONF, "log": LOG, "cron": CRON, "nft": NFT}, indent=1).encode()
             self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(b); return
-        if self.path == "/":
-            self.path = "/kullabox/"
+        if self.path == "/kullabox" or self.path.startswith("/kullabox/"):
+            self.send_response(302); self.send_header("Location", "/"); self.end_headers(); return
         return super().do_GET()
 
     def log_message(self, *a):

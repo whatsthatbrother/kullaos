@@ -2,6 +2,10 @@
 
 All releases of **KullaOS** (Web UI + OpenWrt 25.12 firmware for Cudy WR3000 v1).
 
+## v1.34 — 2026-12-04
+- Serve the KullaOS Web UI directly at the router root IP (`/`) with an automatic redirect from `/kullabox/` for existing bookmarks.
+- Firmware **Changelog · Current version** card now displays only the current version.
+
 ## v1.33 — 2026-12-04
 - Full Console **Light / Dark** redesign for the Web UI (`style.css`, `index.html`, `pages.js`, `features.js`, `app.js`).
 - Added live **WAN Traffic** SVG sparkline on System Status.

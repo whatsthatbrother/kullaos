@@ -1,7 +1,8 @@
 #!/bin/sh
-# KullaBox: the start page opens the KullaBox UI (LuCI stays at /cgi-bin/luci); its own setting: the mode.
-cat > /www/index.html <<'HTML'
-<!doctype html><meta http-equiv="refresh" content="0; url=/kullabox/"><a href="/kullabox/">KullaOS</a>
+# KullaOS Web UI lives at /www/ (root IP). Keep /www/kullabox/ redirecting to / for old bookmarks.
+mkdir -p /www/kullabox
+cat > /www/kullabox/index.html <<'HTML'
+<!doctype html><meta http-equiv="refresh" content="0; url=/"><a href="/">KullaOS</a>
 HTML
 # the device's name and login banner say KullaBox
 [ "$(uci -q get system.@system[0].hostname)" = "OpenWrt" ] && { uci set system.@system[0].hostname=Kulla; uci commit system; }

@@ -525,7 +525,8 @@ async function pFirmware() {
         keepOff = true; $('#fk').checked = false; $('#fkp').hidden = true;
       }, null);
       K.plugin('changelog').then(c => {
-        $('#cl').innerHTML = c.releases?.length ? c.releases.slice(0, 5).map(x => `<div class="cl"><b>${esc(x.name)}</b> <span class="note">${esc(x.date)}</span><div>${esc(x.notes).replace(/\n/g, '<br>')}</div></div>`).join('')
+        const cur = c.releases?.find(x => x.name === ab.version) || c.releases?.[0];
+        $('#cl').innerHTML = cur ? `<div class="cl"><b>${esc(cur.name)}</b> <span class="note">${esc(cur.date)}</span><div>${esc(cur.notes).replace(/\n/g, '<br>')}</div></div>`
           : `<p class="note">${esc(tr("Ndryshimet s'u lexuan") + (c.error ? ': ' + c.error : ''))}</p>`;
       }).catch(e => { $('#cl').innerHTML = `<p class="note">${esc(e.message)}</p>`; });
       $('#uc').onclick = () => run(async () => {
@@ -562,7 +563,7 @@ async function pFirmware() {
         const r = await K.plugin('upgrade', { keep: $('#fk').checked }); if (!r.result) throw new Error(r.error || 'Instalimi dështoi');
         $('#fo').textContent = 'Po instalohet… mos e fik pajisjen.';
         await sleep(90000);
-        for (let i = 0; i < 60; i++) { try { await fetch('/kullabox/', { cache: 'no-store' }); location.reload(); return; } catch (e) { await sleep(5000); } }
+        for (let i = 0; i < 60; i++) { try { await fetch('/', { cache: 'no-store' }); location.href = '/'; return; } catch (e) { await sleep(5000); } }
       }, null);
     } };
 }

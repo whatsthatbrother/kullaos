@@ -4,7 +4,7 @@ A lightweight, console-inspired web interface built directly on top of official 
 
 ## Architecture
 - **System**: Official OpenWrt 25.12.6 image built with ImageBuilder (`build/image.sh`), keeping standard kernel and drivers intact.
-- **Web UI**: Vanilla HTML/CSS/JS served statically by `uhttpd` at `/www/kullabox/` with full **Light** and **Dark** console themes.
+- **Web UI**: Vanilla HTML/CSS/JS served statically by `uhttpd` at `/www/` (root `/`) with full **Light** and **Dark** console themes.
 - **Backend (`ubus` / `rpcd`)**: Communicates over `/ubus` JSON-RPC using `rpcd` sessions (`root` login):
   - Configuration reads/writes go straight to standard OpenWrt `uci`.
   - Extended system operations (modes, Wi-Fi scans, live health telemetry, diagnostics, VPN helpers, safe rollback apply) live in `files/usr/share/rpcd/ucode/kullabox.uc` and ACL rules in `files/usr/share/rpcd/acl.d/kullabox.json`.
@@ -28,7 +28,7 @@ Output image: `~/owrt/cudyui-img/openwrt-25.12.6-mediatek-filogic-cudy_wr3000-v1
 ```sh
 python tools/mockubus.py 18300
 ```
-Open `http://127.0.0.1:18300/kullabox/` and sign in with `root` / `admin`.
+Open `http://127.0.0.1:18300/` and sign in with `root` / `admin`.
 
 ## Online Updates & Releases
 Routers check `https://github.com/whatsthatbrother/kullaos/releases/latest/download/latest.json` (**Firmware → Check online**), verify the SHA-256 checksum, and upgrade safely with settings preserved.
