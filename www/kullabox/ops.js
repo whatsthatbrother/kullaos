@@ -183,7 +183,7 @@ async function ssidList() {
   const [wl, net] = await Promise.all([K.get('wireless'), K.get('network')]);
   const nets = Object.values(net).filter(s => s['.type'] === 'interface' && !['loopback', 'wan', 'wan6', 'wwan', 'stabridge'].includes(s['.name']) && !/^wg/.test(s['.name'])).map(s => s['.name']);
   const list = Object.values(wl).filter(s => s['.type'] === 'wifi-iface' && /^kb_ssid_/.test(s['.name']));
-  return { nets, list: list.map(s => ({ id: s['.name'], ssid: s.ssid, band: s.device === 'radio0' ? '2.4 GHz' : '5 GHz', network: s.network, on: s.disabled !== '1', enc: s.encryption })) };
+  return { nets, list: list.map(s => ({ id: s['.name'], ssid: s.ssid, band: s.device === 'radio0' ? '2.4 GHz' : '5 GHz', network: s.network, on: s.disabled !== '1', enc: s.encryption, key: s.key || '', hidden: s.hidden === '1' })) };
 }
 async function ssidAdd(o) {
   if (!o.ssid) throw new Error('Shkruaj emrin e SSID-it');

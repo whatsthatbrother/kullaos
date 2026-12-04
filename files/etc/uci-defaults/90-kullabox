@@ -20,6 +20,7 @@ fi
 # the Wi-Fi client IP table starts at every boot
 /etc/init.d/kb-seen enable 2>/dev/null; /etc/init.d/kb-seen start 2>/dev/null
 /etc/init.d/kb-led enable 2>/dev/null; /etc/init.d/kb-led start 2>/dev/null
+/etc/init.d/kb-ssid-qos enable 2>/dev/null; /etc/init.d/kb-ssid-qos start 2>/dev/null
 # 1.31 could leave macfilter=disable after an unblock; invalid MAC filter prevents Wi-Fi startup
 for o in $(uci -q show wireless | grep "macfilter='disable'" | cut -d= -f1); do uci -q delete "$o"; done; uci -q commit wireless
 # Enable multi-core packet steering and sensible Wi-Fi 6 defaults if unset (preserve existing user settings)

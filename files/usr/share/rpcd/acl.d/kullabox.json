@@ -30,13 +30,22 @@
 				],
 				"kullabox": [
 					"about",
+					"conntrack",
 					"cronGet",
+					"dohStatus",
 					"firmwareCheck",
 					"hosts",
 					"l2tpGet",
 					"nftGet",
 					"online",
 					"ovpnClients",
+					"portStats",
+					"speedtest",
+					"ssidQosGet",
+					"uplinkPing",
+					"wgStatus",
+					"wifiEvents",
+					"wifiSurvey",
 					"zerotier"
 				],
 				"hostapd.*": [
@@ -86,6 +95,7 @@
 				],
 				"kullabox": [
 					"cronSet",
+					"dohApply",
 					"l2tpServer",
 					"ledSet",
 					"nftSet",
@@ -95,6 +105,7 @@
 					"restore",
 					"setPassword",
 					"setTime",
+					"ssidQosSet",
 					"upgrade", "updateCheck", "updateDiag", "changelog", "health", "seenDiag", "forget", "term", "updateDownload",
 					"wps"
 				],

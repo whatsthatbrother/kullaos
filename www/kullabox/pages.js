@@ -50,7 +50,7 @@ const FORMS = {
   admin: () => [
     { l: 'Vetëm HTTPS', p: 'uhttpd.main.redirect_https', t: 'bool', def: '0' }],
 };
-const SHARED = ['disabled', 'ssid', 'encryption', 'key', 'hidden', 'isolate', 'ieee80211r', 'ieee80211w', 'sae_pwe', 'mobility_domain', 'ft_over_ds', 'ft_psk_generate_local', 'dtim_period', 'multicast_to_unicast', 'disassoc_low_ack', 'wnm_sleep_mode'];
+const SHARED = ['disabled', 'ssid', 'encryption', 'key', 'hidden', 'isolate', 'ieee80211r', 'ieee80211w', 'sae_pwe', 'mobility_domain', 'ft_over_ds', 'ft_psk_generate_local', 'dtim_period', 'multicast_to_unicast', 'disassoc_low_ack', 'wnm_sleep_mode', 'rssi_reject_assoc_rssi', 'rssi_ignore_probe_request'];
 function wifiFields(r, b, smart) {
   const ch = b === '2.4G'
     ? [['auto', 'Automatik'], ['1', '1 (recommended)'], '2', '3', '4', '5', ['6', '6 (recommended)'], '7', '8', '9', '10', ['11', '11 (recommended)'], '12', '13']
@@ -82,6 +82,8 @@ function wifiAdvFields(r, b, smart) {
   ];
   const ifaceF = (smart && r === 1) ? [] : [
     { l: 'Mbrojtja e kornizave (802.11w PMF)', p: `wireless.default_radio${r}.ieee80211w`, t: 'sel', o: [['0', 'Fikur'], ['1', 'Opsionale'], ['2', 'E detyrueshme']], def: '1' },
+    { l: 'Pragu minimal i sinjalit (Min-RSSI)', p: `wireless.default_radio${r}.rssi_reject_assoc_rssi`, t: 'sel', o: [['', 'Fikur'], ['-75', '-75 dBm (Agresiv)'], ['-78', '-78 dBm (I balancuar)'], ['-82', '-82 dBm (I butë)'], ['-85', '-85 dBm (Minimal)']], def: '' },
+    { l: 'Injoro probe nën (dBm)', p: `wireless.default_radio${r}.rssi_ignore_probe_request`, t: 'sel', o: [['', 'Fikur'], ['-80', '-80 dBm'], ['-84', '-84 dBm'], ['-88', '-88 dBm']], def: '' },
     { l: 'Periudha DTIM', p: `wireless.default_radio${r}.dtim_period`, t: 'num', def: '2' },
     { l: 'Multicast në Unicast', p: `wireless.default_radio${r}.multicast_to_unicast`, t: 'bool', def: '0' },
     { l: 'Shkëput në sinjal/ACK të dobët', p: `wireless.default_radio${r}.disassoc_low_ack`, t: 'bool', def: '1' },
@@ -178,16 +180,30 @@ function panelSvg() {
   </svg>`;
 }
 async function panelState() {
-  const g = await vlanGet();
+  const [g, psR] = await Promise.all([vlanGet(), K.plugin('portStats').catch(() => ({ ports: {} }))]);
+  const ps = psR.ports || {}, now = Date.now();
+  window.__portPrev = window.__portPrev || {};
   const inV = p => g.vlans.filter(v => v.ports[p.name]).map(v => `${v.vid}${v.ports[p.name] === 't' ? ' tag' : ''}`);
-  return PANEL_PORTS.map(n => g.ports.find(p => p.name === n) || { name: n, label: n.toUpperCase() }).map(p => ({ name: p.name, up: !!p.up, speed: p.speed || '', vlan: inV(p).join(' · ') }));
+  return PANEL_PORTS.map(n => g.ports.find(p => p.name === n) || { name: n, label: n.toUpperCase() }).map(p => {
+    const st = ps[p.name] || {};
+    let rate = '';
+    const prev = window.__portPrev[p.name];
+    if (p.up && prev && now > prev.t && st.rx != null) {
+      const dt = Math.max(0.5, (now - prev.t) / 1000);
+      const rxM = Math.max(0, (st.rx - prev.rx) * 8 / dt / 1e6);
+      const txM = Math.max(0, (st.tx - prev.tx) * 8 / dt / 1e6);
+      rate = `↓ ${rxM.toFixed(1)} ↑ ${txM.toFixed(1)} Mbps`;
+    }
+    if (st.rx != null) window.__portPrev[p.name] = { rx: st.rx, tx: st.tx, t: now };
+    return { name: p.name, up: !!p.up, speed: p.speed || '', vlan: inV(p).join(' · '), rate, err: (st.rxErr || 0) + (st.txErr || 0) };
+  });
 }
 function panelPaint(st) {
   for (const p of st) {
     const g = document.querySelector(`.pj[data-port="${p.name}"]`); if (!g) continue;
     g.querySelector('.pj-led').classList.toggle('on', p.up);
     const c = document.querySelector(`.pinfo[data-port="${p.name}"]`);
-    if (c) c.innerHTML = `<b>${p.name.toUpperCase()}</b><span class="pill ${p.up ? 'ok' : 'offp'}">${p.up ? esc(p.speed || tr('lidhur')) : tr('pa kabllo')}</span><span class="note">VLAN ${esc(p.vlan || '–')}</span>`;
+    if (c) c.innerHTML = `<b>${p.name.toUpperCase()}</b><span class="pill ${p.up ? 'ok' : 'offp'}">${p.up ? esc(p.speed || tr('lidhur')) : tr('pa kabllo')}</span>${p.rate ? `<span class="ptraf">${esc(p.rate)}</span>` : ''}${p.err > 0 ? `<span class="pill bad">ERR ${p.err}</span>` : ''}<span class="note">VLAN ${esc(p.vlan || '–')}</span>`;
   }
 }
 async function panelHtml() {
@@ -268,9 +284,24 @@ async function pStatus() {
   };
   setTimeout(paintTraffic, 80);
   window.__trafficT = setInterval(paintTraffic, 3000);
+  const paintUplink = async () => {
+    const el = document.querySelector('#upstrip'); if (!el) return;
+    try {
+      const u = await K.plugin('uplinkPing');
+      const fmtP = (lbl, s) => {
+        if (!s || s.avg == null) return `<span class="upitem"><span class="pill bad">${esc(lbl)}: ${esc(tr('Shkëputur'))}</span></span>`;
+        const cls = s.loss > 0 || s.avg >= 80 ? 'warnp' : 'ok';
+        return `<span class="upitem"><span class="pill ${cls}">${esc(lbl)}: ${s.avg.toFixed(1)} ms${s.jitter != null ? ` (±${s.jitter.toFixed(1)} ms)` : ''}</span></span>`;
+      };
+      el.innerHTML = `${u.gw ? fmtP(`Gateway (${u.gw})`, u.gwStats) : ''}${fmtP(`${tr('Interneti')} (1.1.1.1)`, u.inetStats)}<button class="btn ghost sm" type="button" id="upref">${esc(tr('Rifresko ping-un'))}</button>`;
+      const rb = document.querySelector('#upref'); if (rb) rb.onclick = paintUplink;
+    } catch (e) { el.innerHTML = ''; }
+  };
+  setTimeout(paintUplink, 150);
   return `<h2>Gjendja e sistemit</h2>${await panelHtml()}
   <div class="card" style="margin-bottom:14px"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h4>${esc(tr(rtTraffic ? 'Trafiku në kohë reale (WAN)' : 'Trafiku në kohë reale (Wi-Fi)'))}</h4><div class="row" style="gap:12px;font-family:var(--f-mono);font-size:12.5px;font-weight:700"><span id="tdn" style="color:#3b82f6">↓ –</span><span id="tup" style="color:#ff3d00">↑ –</span></div></div>
-  <svg id="tspark" viewBox="0 0 600 80" class="spark" preserveAspectRatio="none"><text x="300" y="44" text-anchor="middle" fill="currentColor" opacity="0.45" font-size="12">…</text></svg></div>
+  <svg id="tspark" viewBox="0 0 600 80" class="spark" preserveAspectRatio="none"><text x="300" y="44" text-anchor="middle" fill="currentColor" opacity="0.45" font-size="12">…</text></svg>
+  <div id="upstrip" class="upstrip"><span class="note">${esc(tr('Po kontrollohet…'))}</span></div></div>
   <div class="grid">
   ${RT.includes(mode) ? `<div class="card"><h4>Interneti (WAN)</h4><dl class="kv"><dt>Gjendja</dt><dd><span class="pill ${wan.up ? 'ok' : 'offp'}">${wan.up ? 'Lidhur' : 'Pa lidhje'}</span></dd>
     <dt>Lloji</dt><dd>${esc(wan.proto || '–')}</dd><dt>IP</dt><dd>${a4(wan) ? `${a4(wan).address}/${a4(wan).mask}` : '–'}</dd><dt>Gateway</dt><dd>${esc(gw(wan) || '–')}</dd>
@@ -286,7 +317,7 @@ async function pForm(key, fields, opts = {}) {
   return { html: `<h2>${TITLE[key] || key}</h2><div class="card">${f.html}</div>`, bind: () => { $('#save').onclick = () => run(() => f.save(), opts.risky ? 'U zbatua dhe u konfirmua' : 'U ruajt dhe u zbatua'); } };
 }
 async function pWireless() {
-  const [kb, wlRaw, iwDevsR] = await Promise.all([K.get('kullabox').catch(() => ({})), K.get('wireless').catch(() => ({})), K.call('iwinfo', 'devices').catch(() => ({}))]);
+  const [kb, wlRaw, iwDevsR, surv] = await Promise.all([K.get('kullabox').catch(() => ({})), K.get('wireless').catch(() => ({})), K.call('iwinfo', 'devices').catch(() => ({})), K.plugin('wifiSurvey').catch(() => ({}))]);
   const smart = (kb.wifi || {}).smart === '1';
   const iwDevs = iwDevsR.devices || [];
   const radioStat = async (bandKey, label, rIdx) => {
@@ -296,28 +327,42 @@ async function pWireless() {
       inf = await K.call('iwinfo', 'info', { device: dev }).catch(() => ({}));
       nCli = ((await K.call('iwinfo', 'assoclist', { device: dev }).catch(() => ({}))).results || []).length;
     }
+    const sv = surv[`radio${rIdx}`] || {};
     const on = (wlRaw[`default_radio${rIdx}`] || {}).disabled !== '1' && (wlRaw[`radio${rIdx}`] || {}).disabled !== '1';
     const chTxt = inf.channel ? `CH ${inf.channel}${inf.frequency ? ` (${inf.frequency} MHz)` : ''}` : `CH ${(wlRaw[`radio${rIdx}`] || {}).channel || 'auto'}`;
-    return `<div class="card rfcard"><div class="row" style="justify-content:space-between"><b>${label} · ${esc(inf.ssid || (wlRaw[`default_radio${rIdx}`] || {}).ssid || '–')}</b><span class="pill ${on ? 'ok' : 'offp'}">${on ? tr('Ndezur') : tr('Fikur')}</span></div>
-      <div class="rfmeta"><span>${esc(chTxt)}</span><span>${esc(inf.htmode || (wlRaw[`radio${rIdx}`] || {}).htmode || '–')}</span><span>${inf.txpower != null ? `${inf.txpower} dBm` : 'Auto dBm'}</span>${inf.noise != null ? `<span>${esc(tr('Zhurma'))}: ${inf.noise} dBm</span>` : ''}<span>${nCli} ${esc(tr('Klientët Wi-Fi'))}</span></div></div>`;
+    return `<div class="card rfcard"><div class="row" style="justify-content:space-between"><b>${label} · ${esc(inf.ssid || (wlRaw[`default_radio${rIdx}`] || {}).ssid || '–')}</b><div class="row" style="gap:6px"><button class="btn ghost sm" type="button" data-wqr="${rIdx}">QR Code</button><span class="pill ${on ? 'ok' : 'offp'}">${on ? tr('Ndezur') : tr('Fikur')}</span></div></div>
+      <div class="rfmeta"><span>${esc(chTxt)}</span><span>${esc(inf.htmode || (wlRaw[`radio${rIdx}`] || {}).htmode || '–')}</span><span>${inf.txpower != null ? `${inf.txpower} dBm` : 'Auto dBm'}</span>${sv.busyPct != null ? `<span class="${sv.busyPct >= 50 ? 'warn' : ''}">Airtime: ${sv.busyPct}%</span>` : ''}${inf.noise != null ? `<span>${esc(tr('Zhurma'))}: ${inf.noise} dBm</span>` : ''}<span>${nCli} ${esc(tr('Klientët Wi-Fi'))}</span></div></div>`;
   };
   const liveStrip = `<div class="rfgrid">${await radioStat('2.4G', 'Wi-Fi 2.4G', 0)}${await radioStat('5G', 'Wi-Fi 5G', 1)}</div>`;
+  const r0 = wlRaw.default_radio0 || {};
+  const roamOn = r0.ieee80211r === '1' && r0.ieee80211k === '1';
   const a = await uciForm(wifiFields(0, '2.4G', smart)), b = await uciForm(wifiFields(1, '5G', smart), { prefix: 'g', saveId: 'save2' });
   const aAdv = await uciForm(wifiAdvFields(0, '2.4G', smart), { prefix: 'aa', noBtn: true }), bAdv = await uciForm(wifiAdvFields(1, '5G', smart), { prefix: 'ba', noBtn: true });
   const normalizeWifiIface = async sName => {
     const w = await K.get('wireless'), s = w[sName] || {};
     if (s.encryption && s.encryption !== 'none' && (!s.key || s.key.length < 8)) throw new Error('Shkruaj fjalëkalimin Wi-Fi (8–63 shenja)');
     const patch = { ...encExtras(s.encryption) };
-    if (s.ieee80211r === '1') Object.assign(patch, { mobility_domain: s.mobility_domain || '4b4f', ft_over_ds: '0', ft_psk_generate_local: '1' });
+    if (s.ieee80211r === '1') Object.assign(patch, { mobility_domain: s.mobility_domain || '4b4f', ft_over_ds: s.ft_over_ds === '1' ? '1' : '0', ft_psk_generate_local: '1' });
     if (Object.keys(patch).length) await K.set('wireless', sName, patch);
     if (s.encryption === 'none') { for (const k of ['key', 'ieee80211w', 'sae_pwe']) await K.del('wireless', sName, k).catch(() => {}); }
   };
   return { html: `<h2>Wi-Fi</h2>${liveStrip}
-    <div class="card" style="margin-bottom:14px"><div class="form"><label>Smart Connect</label><div><label class="row" style="gap:8px"><input id="sc" type="checkbox" ${smart ? 'checked' : ''}> <span>${smart ? 'Ndezur' : 'Fikur'}</span></label><div class="note">Një emër dhe një fjalëkalim për të dy brezat; pajisjet zgjedhin vetë brezin (802.11k/v). Emri dhe fjalëkalimi merren nga 2.4G.</div></div><span></span><div><button class="btn" id="scs">Zbato</button></div></div></div>
+    <div class="grid" style="margin-bottom:14px">
+      <div class="card"><div class="form"><label>Smart Connect</label><div><label class="row" style="gap:8px"><input id="sc" type="checkbox" ${smart ? 'checked' : ''}> <span>${smart ? 'Ndezur' : 'Fikur'}</span></label><div class="note">Një emër dhe një fjalëkalim për të dy brezat; pajisjet zgjedhin vetë brezin (802.11k/v). Emri dhe fjalëkalimi merren nga 2.4G.</div></div><span></span><div><button class="btn" id="scs">Zbato</button></div></div></div>
+      <div class="card"><h4 style="margin-top:0">${esc(tr('Roaming Multi-AP (802.11k / v / r)'))}</h4><div class="form">
+        <label>${esc(tr('Fast Roaming (802.11r/k/v)'))}</label><div><label class="row" style="gap:8px"><input id="rm_on" type="checkbox" ${roamOn ? 'checked' : ''}> <span>${roamOn ? 'Ndezur' : 'Fikur'}</span></label></div>
+        <label for="rm_md">Mobility Domain (Hex)</label><div><input id="rm_md" value="${esc(r0.mobility_domain || '4b4f')}" maxlength="4" placeholder="4b4f"><div class="note">${esc(tr('Vendos të njëjtin ID (4 shifra hex) në të gjitha AP-të pas MikroTik-ut për kalim pa shkëputje.'))}</div></div>
+        <label>${esc(tr('FT over DS'))}</label><div><label class="row" style="gap:8px"><input id="rm_ds" type="checkbox" ${r0.ft_over_ds === '1' ? 'checked' : ''}> <span>${r0.ft_over_ds === '1' ? 'Ndezur' : 'Fikur'}</span></label></div>
+        <span></span><div><button class="btn" id="roams">Zbato</button></div></div></div>
+    </div>
     <div class="grid"><div class="card"><h4>${smart ? 'Rrjeti Wi-Fi (2.4G + 5G) · radio 2.4G' : 'Wi-Fi 2.4G'}</h4>${a.html}<details class="wadv"><summary>${esc(tr('Cilësime të avancuara Wi-Fi 6 & Roaming'))}</summary>${aAdv.html}</details></div>
       <div class="card"><h4>${smart ? 'Radio 5G' : 'Wi-Fi 5G'}</h4>${smart ? '<p class="note">Smart Connect është ndezur: emri, fjalëkalimi dhe cilësimet e rrjetit merren nga 2.4G. Këtu ndryshon vetëm radioja 5G.</p>' : ''}${b.html}<details class="wadv"><summary>${esc(tr('Cilësime të avancuara Wi-Fi 6 & Roaming'))}</summary>${bAdv.html}</details></div></div>
     <div class="card" style="margin-top:14px"><div class="row" style="justify-content:space-between;margin-bottom:10px"><h4 style="margin:0">${esc(tr('Analizuesi i kanaleve RF'))}</h4><div class="row" style="gap:8px"><button class="btn ghost sm" id="rf24">${esc(tr('Skano 2.4 GHz'))}</button><button class="btn ghost sm" id="rf5">${esc(tr('Skano 5 GHz'))}</button></div></div><div id="rfres"><p class="note">${esc(tr('Skano'))}…</p></div></div>`,
     bind: () => {
+      document.querySelectorAll('[data-wqr]').forEach(btn => btn.onclick = () => {
+        const idx = +btn.dataset.wqr, w = wlRaw[`default_radio${idx}`] || {};
+        showQrModal(`Wi-Fi ${idx === 0 ? '2.4 GHz' : '5 GHz'} · ${w.ssid || ''}`, tr('Skano me kamerën e telefonit për t\'u lidhur menjëherë.'), wifiQrString(w.ssid, w.encryption, w.key, w.hidden === '1'), w.key || '');
+      });
       const syncShared = async () => {
         const w = await K.get('wireless'), s0 = w.default_radio0 || {};
         const vals = Object.fromEntries(SHARED.filter(k => s0[k] !== undefined && !(k === 'key' && s0.encryption === 'none')).map(k => [k, s0[k]]));
@@ -332,6 +377,15 @@ async function pWireless() {
         await K.apply(); setTimeout(render, 600);
       }, 'Smart Connect u zbatua');
       $('#sc').onchange = () => { $('#sc').nextElementSibling.textContent = tr($('#sc').checked ? 'Ndezur' : 'Fikur'); };
+      $('#roams').onclick = () => run(async () => {
+        const on = $('#rm_on').checked, md = $('#rm_md').value.trim().toLowerCase() || '4b4f', ds = $('#rm_ds').checked;
+        if (!/^[0-9a-f]{4}$/.test(md)) throw new Error('Mobility Domain duhet 4 shifra hex (p.sh. 4b4f)');
+        for (const s of ['default_radio0', 'default_radio1']) {
+          if (!wlRaw[s]) continue;
+          await K.set('wireless', s, on ? { ieee80211r: '1', ieee80211k: '1', bss_transition: '1', mobility_domain: md, ft_over_ds: ds ? '1' : '0', ft_psk_generate_local: '1' } : { ieee80211r: '0' });
+        }
+        await K.apply();
+      }, 'Roaming u ruajt');
       $('#save').onclick = () => run(async () => {
         await aAdv.save();
         await a.save();
@@ -397,11 +451,14 @@ async function pList(key) {
   } };
 }
 async function pVlan() {
-  const r = await vlanGet();
+  const [r, wl] = await Promise.all([vlanGet(), K.get('wireless').catch(() => ({}))]);
   const P = r.ports || [], V = r.vlans || [];
   const wanLocked = RT.includes(mode);
   const cell = (v, p) => { if (p === 'wan' && wanLocked) return '<span class="note">interneti</span>'; const s = (v.ports || {})[p] || ''; return `<button class="cell ${s}" data-v="${v.vid}" data-p="${p}">${s === 'u' ? 'pa tag' : s === 't' ? 'me tag' : '–'}</button>`; };
   window._vl = V;
+  const apIfs = Object.values(wl).filter(s => s && s['.type'] === 'wifi-iface' && (s.mode === 'ap' || !s.mode));
+  const vlanOfNet = netName => V.find(v => v.name === netName || (!v.name && netName === 'lan') || `vlan${v.vid}` === netName);
+  const taggedPorts = v => v ? P.filter(p => !p.wifi && v.ports[p.name] === 't').map(p => `${p.label} (tag)`).join(', ') || '–' : '–';
   const renderRows = () => {
     const tb = document.querySelector('.mx');
     if (!tb) return;
@@ -418,7 +475,9 @@ async function pVlan() {
     <div class="ports">${P.map(p => `<div class="port${p.up ? '' : ' down'}"><b>${esc(p.label)}</b><span class="led"></span>${esc(p.speed || (p.up ? 'lidhur' : '–'))}</div>`).join('')}</div>
     <div class="card"><div class="scroll"><table class="mx"></table></div>
     <div class="row" style="margin-top:14px"><input id="nid" type="number" min="2" max="4094" placeholder="ID p.sh. 30" style="max-width:130px"><input id="nname" placeholder="Emri" style="max-width:200px"><button class="btn ghost" id="addv">Shto VLAN</button><button class="btn" id="savev">Ruaj dhe zbato</button></div>
-    <p class="note">– → pa tag → me tag. Wi-Fi s'mund të jetë „me tag".${wanLocked ? ' Në mënyrën ruter porta WAN është për internetin dhe nuk hyn në VLAN.' : ''} Zbatohet me kthim automatik pas 90 s nëse faqja s'e konfirmon.</p></div>`,
+    <p class="note">– → pa tag → me tag. Wi-Fi s'mund të jetë „me tag".${wanLocked ? ' Në mënyrën ruter porta WAN është për internetin dhe nuk hyn në VLAN.' : ''} Zbatohet me kthim automatik pas 90 s nëse faqja s'e konfirmon.</p></div>
+    <div class="card" style="margin-top:14px"><h4 style="margin-top:0">${esc(tr('Përmbledhja VLAN ↔ SSID (MikroTik Trunk)'))}</h4><div class="scroll"><table><tr><th>SSID</th><th>Brezi</th><th>Rrjeti</th><th>VLAN ID</th><th>Portat Trunk (Tagged)</th></tr>
+    ${apIfs.map(s => { const netName = asList(s.network)[0] || 'lan', vo = vlanOfNet(netName); return `<tr><td><b>${esc(s.ssid || '–')}</b></td><td>${s.device === 'radio0' ? '2.4 GHz' : '5 GHz'}</td><td>${esc(netName)}</td><td>${vo ? `<span class="pill ok">VLAN ${vo.vid}</span>` : '–'}</td><td>${esc(taggedPorts(vo))}</td></tr>`; }).join('')}</table></div></div>`,
     bind: () => {
       renderRows();
       $('#addv').onclick = () => { const id = +$('#nid').value; if (!(id >= 2 && id <= 4094) || window._vl.some(v => v.vid === id)) { toast('Jep një ID 2–4094 që s\'ekziston'); return; } window._vl.push({ vid: id, name: $('#nname').value.trim(), ports: {} }); $('#nid').value = ''; $('#nname').value = ''; renderRows(); };
@@ -503,8 +562,10 @@ async function pGuest() {
     <label for="gk">Fjalëkalimi</label><div><input id="gk" type="password" value="${esc(g.key)}"></div>
     <label>Rrjet i fshehur</label><div>${chk('gh', g.hidden, 'Po')}</div>
     <label for="gi">Adresa e rrjetit</label><div><input id="gi" value="${esc(g.ip)}"><div class="note">Mysafirët marrin adresa këtu, kanë vetëm internet dhe s'shohin pajisjet e shtëpisë as njëri-tjetrin.</div></div>
-    <span></span><div><button class="btn" id="save">Ruaj dhe zbato</button></div></div></div>`,
-    bind: () => { $('#save').onclick = () => run(async () => {
+    <span></span><div class="row" style="gap:8px"><button class="btn" id="save">Ruaj dhe zbato</button><button class="btn ghost" type="button" id="gqr">QR Code</button></div></div></div>`,
+    bind: () => {
+      $('#gqr').onclick = () => showQrModal(`${tr('Rrjeti i mysafirëve')} · ${$('#gs').value.trim()}`, tr('Skano me kamerën e telefonit për t\'u lidhur menjëherë.'), wifiQrString($('#gs').value.trim(), $('#ge').value, $('#gk').value, $('#gh').checked), $('#gk').value);
+      $('#save').onclick = () => run(async () => {
       const ip = $('#gi').value.trim(); if (ip4(ip)) throw new Error(ip4(ip));
       await guestSet({ on24: $('#g24').checked, on5: $('#g5').checked, ssid: $('#gs').value.trim(), enc: $('#ge').value, key: $('#gk').value, hidden: $('#gh').checked, ip });
       await K.apply(true); }, 'Rrjeti i mysafirëve u ruajt'); } };
@@ -513,7 +574,7 @@ async function pSsids() {
   const { nets, list } = await ssidList();
   return { html: `<h2>SSID shtesë me VLAN <span class="pill newp">e re</span></h2><div class="card"><div class="scroll"><table><tr><th>SSID</th><th>Brezi</th><th>Rrjeti / VLAN</th><th>Gjendja</th><th></th></tr>
     ${list.length ? list.map(x => `<tr><td>${esc(x.ssid)}</td><td>${x.band}</td><td>${esc(x.network)}</td><td><span class="pill ${x.on ? 'ok' : 'offp'}">${x.on ? 'Ndezur' : 'Fikur'}</span></td>
-      <td class="row" style="gap:6px"><button class="btn ghost" data-tog="${x.id}" data-on="${x.on ? 1 : 0}">${x.on ? 'Fik' : 'Ndiz'}</button><button class="btn ghost" data-rm="${x.id}">Hiq</button></td></tr>`).join('')
+      <td class="row" style="gap:6px"><button class="btn ghost sm" type="button" data-sqr="${x.id}">QR Code</button><button class="btn ghost sm" data-tog="${x.id}" data-on="${x.on ? 1 : 0}">${x.on ? 'Fik' : 'Ndiz'}</button><button class="btn ghost sm" data-rm="${x.id}">Hiq</button></td></tr>`).join('')
     : '<tr><td colspan="5" class="note">Asnjë SSID shtesë ende.</td></tr>'}</table></div>
     <h4 style="margin-top:18px">Shto SSID</h4><div class="form">
     <label for="sn">Emri</label><div><input id="sn" placeholder="KullaNet-IoT"></div>
@@ -523,22 +584,26 @@ async function pSsids() {
     <label>Ndaj klientët</label><div>${chk('si', false, 'Po')}</div>
     <span></span><div><button class="btn" id="sadd">Shto dhe zbato</button></div></div></div>`,
     bind: () => {
+      document.querySelectorAll('[data-sqr]').forEach(b => b.onclick = () => { const it = list.find(x => x.id === b.dataset.sqr); if (it) showQrModal(`${it.ssid} (${it.band})`, tr('Skano me kamerën e telefonit për t\'u lidhur menjëherë.'), wifiQrString(it.ssid, it.enc, it.key, it.hidden), it.key || ''); });
       document.querySelectorAll('[data-tog]').forEach(b => b.onclick = () => run(async () => { await K.set('wireless', b.dataset.tog, { disabled: b.dataset.on === '1' ? '1' : '0' }); await K.apply(); }, 'U ndryshua'));
       document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => run(async () => { await K.del('wireless', b.dataset.rm); await K.apply(); }, 'U hoq'));
       $('#sadd').onclick = () => run(async () => { await ssidAdd({ ssid: $('#sn').value.trim(), band: $('#sb').value, network: $('#sv').value, enc: $('#se').value, key: $('#sk').value, isolate: $('#si').checked }); await K.apply(); }, 'SSID u shtua');
     } };
 }
 async function pVpn() {
-  const [sv, cl] = await Promise.all([wgServerGet(), wgClientGet()]);
+  const [sv, cl, wgSt] = await Promise.all([wgServerGet(), wgClientGet(), K.plugin('wgStatus').catch(() => ({ peers: [], now: 0 }))]);
+  const liveMap = Object.fromEntries((wgSt.peers || []).map(x => [x.pub, x]));
+  const mb = b => b >= 1073741824 ? `${(b / 1073741824).toFixed(2)} GB` : b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.round((b || 0) / 1024)} KB`;
+  const ago = hs => { if (!hs || !wgSt.now) return '–'; const s = Math.max(0, wgSt.now - hs); return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : `${Math.floor(s / 3600)}h`; };
   let ep = ''; try { const d = await K.call('network.interface', 'dump'); const w = (d.interface || []).find(i => i.interface === 'wan'); ep = ((w || {})['ipv4-address'] || [{}])[0].address || ''; } catch (e) { /* no wan */ }
   return { html: `<h2>VPN</h2><div class="grid">
     <div class="card"><h4>Serveri WireGuard</h4><div class="form">
       <label>Ndezur</label><div>${chk('wo', sv.on)}</div><label for="wp">Porta</label><div><input id="wp" type="number" value="${esc(sv.port)}"></div>
       <label for="wi">Adresa e VPN-it</label><div><input id="wi" value="${esc(sv.ip)}"></div>
       <span></span><div><button class="btn" id="wsave">Ruaj dhe zbato</button></div></div>
-      <h4 style="margin-top:18px">Klientët</h4><div class="scroll"><table><tr><th>Emri</th><th>IP</th><th></th></tr>${sv.peers.length ? sv.peers.map(p => `<tr><td>${esc(p.name)}</td><td>${esc(p.ip)}</td><td><button class="btn ghost" data-rm="${p.id}">Hiq</button></td></tr>`).join('') : '<tr><td colspan="3" class="note">Asnjë klient ende.</td></tr>'}</table></div>
+      <h4 style="margin-top:18px">Klientët</h4><div class="scroll"><table><tr><th>Emri</th><th>IP</th><th>Gjendja</th><th>Handshake</th><th>Trafiku</th><th></th></tr>${sv.peers.length ? sv.peers.map(p => { const lp = liveMap[p.pub]; const online = lp && lp.handshake && wgSt.now && (wgSt.now - lp.handshake) < 180; return `<tr><td>${esc(p.name)}</td><td>${esc(p.ip)}</td><td><span class="pill ${online ? 'ok' : 'offp'}">${online ? 'Online' : 'Offline'}</span></td><td>${lp ? ago(lp.handshake) : '–'}</td><td>${lp ? `↓ ${mb(lp.tx)} · ↑ ${mb(lp.rx)}` : '–'}</td><td><button class="btn ghost sm" data-rm="${p.id}">Hiq</button></td></tr>`; }).join('') : '<tr><td colspan="6" class="note">Asnjë klient ende.</td></tr>'}</table></div>
       <div class="row" style="margin-top:10px"><input id="pn" placeholder="Emri p.sh. Telefoni" style="max-width:180px"><input id="pe" value="${esc(ep)}" placeholder="IP publike ose domeni DDNS" style="max-width:220px"><button class="btn ghost" id="padd">Shto klient</button></div>
-      <pre id="pconf" hidden></pre><p class="note" id="pnote" hidden>Ruaje tani: çelësi privat i klientit s'ruhet në pajisje dhe s'shfaqet më. Fute te aplikacioni WireGuard (Import from file / tekst).</p></div>
+      <div id="pqrbox" class="wg-added" hidden><pre id="pconf" style="margin:0;flex:1"></pre><div id="pqr" class="qrbox" style="margin:0;padding:10px"></div></div><p class="note" id="pnote" hidden>Ruaje tani: çelësi privat i klientit s'ruhet në pajisje dhe s'shfaqet më. Fute te aplikacioni WireGuard (Import from file / tekst).</p></div>
     <div class="card"><h4>Klienti WireGuard</h4><div class="form">
       <label>Ndezur</label><div>${chk('co', cl.on)}</div><label for="cpriv">Çelësi privat</label><div><input id="cpriv" type="password" placeholder="bosh = mbaje të vjetrin"></div>
       <label for="caddr">Adresa</label><div><input id="caddr" value="${esc(cl.address)}" placeholder="10.8.0.2/32"></div><label for="cpub">Çelësi publik i serverit</label><div><input id="cpub" value="${esc(cl.pub)}"></div>
@@ -553,7 +618,7 @@ async function pVpn() {
       $('#padd').onclick = async () => { try {
         const ep = $('#pe').value.trim(); if (!ep) throw new Error('Shkruaj IP-në publike ose domenin');
         const conf = await wgPeerAdd($('#pn').value.trim(), ep); await K.apply();
-        render().then(() => { const c = $('#pconf'); if (c) { c.textContent = conf; c.hidden = false; $('#pnote').hidden = false; } }); toast('Klienti u shtua');
+        render().then(() => { const c = $('#pconf'), q = $('#pqr'), bx = $('#pqrbox'); if (c && q && bx) { c.textContent = conf; q.innerHTML = qrSvg(conf, 190); bx.hidden = false; $('#pnote').hidden = false; } }); toast('Klienti u shtua');
       } catch (e) { toast(e.message); } };
       $('#csave').onclick = () => run(async () => { await wgClientSet({ on: $('#co').checked, priv: $('#cpriv').value.trim(), address: $('#caddr').value.trim(), pub: $('#cpub').value.trim(), endpoint: $('#cep').value.trim(), all: $('#call').checked, kill: $('#ckill').checked }); await K.apply(true); }, 'Klienti VPN u ruajt');
     } };
@@ -589,6 +654,39 @@ function verNewer(latest, current) {
   for (let i = 0; i < n; i++) { const d = (a[i] || 0) - (b[i] || 0); if (d !== 0) return d > 0; }
   return false;
 }
+function renderReleaseNotes(raw, verName) {
+  let s = String(raw || '').replace(/\r\n/g, '\n').trim();
+  if (!s) return '';
+  if (verName) {
+    const vp = verName.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    s = s.replace(new RegExp('^' + vp + '\\s*(?:[—–:-]+\\s*)?', 'i'), '').trim();
+  }
+  const fmtInline = t => esc(t).replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  let lead = '', items = [];
+  const lines = s.split('\n').map(x => x.trim()).filter(Boolean);
+  const bulletRe = /^[-*•]\s+/;
+  if (lines.length > 1 || lines.some(l => bulletRe.test(l)) || s.includes(';')) {
+    if (lines.length > 1 && !bulletRe.test(lines[0]) && lines.slice(1).some(l => bulletRe.test(l))) {
+      lead = lines[0];
+      items = lines.slice(1).map(l => l.replace(bulletRe, '').trim()).filter(Boolean);
+    } else if (lines.some(l => bulletRe.test(l))) {
+      items = lines.map(l => l.replace(bulletRe, '').trim()).filter(Boolean);
+    } else {
+      items = s.split(/\n|;\s*/).map(x => x.trim().replace(/\.$/, '')).filter(Boolean);
+    }
+  } else {
+    const wm = /^(.+?)\s+with\s+(.+?)\.?$/i.exec(s);
+    if (wm) {
+      lead = wm[1].trim();
+      items = wm[2].split(/,\s*(?:and\s+)?|\s+and\s+/i).map(x => x.trim().replace(/\.$/, '')).filter(Boolean);
+    } else if ((s.match(/,/g) || []).length >= 2) {
+      items = s.split(/,\s*(?:and\s+)?|\s+and\s+/i).map(x => x.trim().replace(/\.$/, '')).filter(Boolean);
+    } else {
+      lead = s;
+    }
+  }
+  return `${lead ? `<p class="rn-lead">${fmtInline(lead)}</p>` : ''}${items.length ? `<div class="rn-grid">${items.map(it => `<div class="rn-item"><span class="rn-dot"></span><span class="rn-txt">${fmtInline(it)}</span></div>`).join('')}</div>` : ''}`;
+}
 async function pFirmware() {
   const ab = await K.plugin('about').catch(() => ({}));
   return { html: `<h2>Firmware</h2><div class="card"><dl class="kv"><dt>Versioni</dt><dd>${esc(ab.version || 'KullaOS')}</dd></dl>
@@ -614,7 +712,8 @@ async function pFirmware() {
       }, null);
       K.plugin('changelog').then(c => {
         const cur = c.releases?.find(x => x.name === ab.version) || c.releases?.[0];
-        $('#cl').innerHTML = cur ? `<div class="cl"><b>${esc(cur.name)}</b> <span class="note">${esc(cur.date)}</span><div>${esc(cur.notes).replace(/\n/g, '<br>')}</div></div>`
+        $('#cl').innerHTML = cur
+          ? `<div class="rn-wrap"><div class="rn-head"><div class="rn-title-row"><span class="rn-ver">${esc(cur.name)}</span><span class="pill ok">${esc(tr('Aktuale'))}</span></div>${cur.date ? `<span class="rn-date">${esc(cur.date)}</span>` : ''}</div>${renderReleaseNotes(cur.notes, cur.name)}</div>`
           : `<p class="note">${esc(tr("Ndryshimet s'u lexuan") + (c.error ? ': ' + c.error : ''))}</p>`;
       }).catch(e => { $('#cl').innerHTML = `<p class="note">${esc(e.message)}</p>`; });
       $('#uc').onclick = () => run(async () => {
@@ -627,7 +726,7 @@ async function pFirmware() {
           return; }
         const newer = verNewer(r.latest, r.current);
         $('#wn').hidden = !newer; $('#fo').hidden = newer;
-        if (newer) $('#wn').innerHTML = `<div class="wn-tag">${esc(tr('Çfarë ka të re'))}</div><div class="wn-title">${esc(r.latest)}</div>${r.notes ? `<ul>${r.notes.split(/\n|;\s*/).filter(x => x.trim()).map(x => `<li>${esc(x.trim().replace(/\.$/, ''))}</li>`).join('')}</ul>` : ''}`;
+        if (newer) $('#wn').innerHTML = `<div class="wn-tag">${esc(tr('Çfarë ka të re'))}</div><div class="wn-title">${esc(r.latest)}</div>${renderReleaseNotes(r.notes, r.latest)}`;
         else $('#fo').textContent = tr(`Je në versionin më të ri (${r.current}).`);
         $('#ud').hidden = !newer;
       }, null);

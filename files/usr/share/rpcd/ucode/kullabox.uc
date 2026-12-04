@@ -394,6 +394,198 @@ const methods = {
 	zerotier: {
 		call: function() { return { info: trim(sh('zerotier-cli info 2>&1').output), networks: trim(sh('zerotier-cli listnetworks 2>&1').output) }; }
 	},
+	// Live channel busy % and noise floor per radio from active survey dump
+	wifiSurvey: {
+		call: function() {
+			const out = {};
+			for (let r in ['radio0', 'radio1']) {
+				const phy = r == 'radio0' ? 'phy0' : 'phy1';
+				const dev = trim(sh(`ls /sys/class/net 2>/dev/null | grep "^${phy}-" | head -1`).output);
+				if (!dev) { out[r] = {}; continue; }
+				const txt = sh(`iw dev ${q(dev)} survey dump 2>/dev/null`).output;
+				let cur = {}, found = null;
+				for (let l in split(txt, '\n')) {
+					if (match(l, /^Survey data/)) { if (cur.inUse) { found = cur; break; } cur = { inUse: false }; }
+					if (index(l, '(in use)') >= 0) cur.inUse = true;
+					const mA = match(l, /channel active time:\s*(\d+)/); if (mA) cur.active = +mA[1];
+					const mB = match(l, /channel busy time:\s*(\d+)/); if (mB) cur.busy = +mB[1];
+					const mN = match(l, /noise:\s*(-?\d+)/); if (mN) cur.noise = +mN[1];
+				}
+				if (!found && cur.inUse) found = cur;
+				out[r] = found ? {
+					busyPct: found.active > 0 ? int(((found.busy || 0) * 100 / found.active) + 0.5) : null,
+					noise: found.noise
+				} : {};
+			}
+			return out;
+		}
+	},
+	// Parsed hostapd Wi-Fi events (connect, disconnect, auth fail, roam, radar, channel change)
+	wifiEvents: {
+		call: function() {
+			const lines = split(trim(sh('/sbin/logread -l 300 2>/dev/null').output), '\n');
+			const evs = [];
+			for (let i = length(lines) - 1; i >= 0; i--) {
+				const l = lines[i];
+				if (index(l, 'hostapd:') < 0) continue;
+				let kind = null;
+				if (index(l, 'AP-STA-CONNECTED') >= 0) kind = 'connected';
+				else if (index(l, 'AP-STA-DISCONNECTED') >= 0) kind = 'disconnected';
+				else if (index(l, 'AP-STA-POSSIBLE-PSK-MISMATCH') >= 0) kind = 'auth_fail';
+				else if (index(l, 'BSS-TM-RESP') >= 0) kind = 'roam';
+				else if (index(l, 'DFS-RADAR-DETECTED') >= 0) kind = 'radar';
+				else if (index(l, 'AP-CSA-FINISHED') >= 0) kind = 'channel';
+				if (!kind) continue;
+				const tm = match(l, /^([A-Za-z]{3}\s+[A-Za-z]{3}\s+\d+\s+\d+:\d+:\d+)/);
+				const mm = match(l, /([0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5})/);
+				const band = index(l, 'phy0') >= 0 ? '2.4 GHz' : (index(l, 'phy1') >= 0 ? '5 GHz' : '');
+				const dm = match(l, /hostapd:\s*(.+)$/);
+				push(evs, { time: tm ? tm[1] : substr(l, 0, 19), band: band, mac: mm ? lc(mm[1]) : '', type: kind, msg: dm ? substr(dm[1], 0, 140) : '' });
+				if (length(evs) >= 60) break;
+			}
+			return { events: evs };
+		}
+	},
+	// Per-port Ethernet live counters and errors
+	portStats: {
+		call: function() {
+			const num = p => { const v = trim(readfile(p) || ''); return v != '' ? +v : 0; };
+			const ports = {};
+			for (let p in ['wan', 'lan1', 'lan2', 'lan3']) {
+				const base = `/sys/class/net/${p}`;
+				const up = trim(readfile(`${base}/operstate`) || '') == 'up';
+				const sp = num(`${base}/speed`);
+				ports[p] = {
+					up: up,
+					speed: sp > 0 ? `${sp} Mbps` : '',
+					rx: num(`${base}/statistics/rx_bytes`),
+					tx: num(`${base}/statistics/tx_bytes`),
+					rxErr: num(`${base}/statistics/rx_errors`),
+					txErr: num(`${base}/statistics/tx_errors`)
+				};
+			}
+			return { ports: ports };
+		}
+	},
+	// Gateway + Internet ping & jitter (works in AP and Router modes)
+	uplinkPing: {
+		call: function() {
+			const gw = trim(sh("ip route show default 2>/dev/null | awk '{print $3; exit}'").output);
+			const pingTarget = host => {
+				if (!match(host || '', /^[0-9.]+$/)) return null;
+				const out = sh(`/bin/ping -c 3 -W 1 -q ${q(host)} 2>&1`).output;
+				const lm = match(out, /(\d+)% packet loss/);
+				const rm = match(out, /min\/avg\/max = ([0-9.]+)\/([0-9.]+)\/([0-9.]+)/);
+				return {
+					loss: lm ? +lm[1] : 100,
+					avg: rm ? +rm[2] : null,
+					jitter: rm ? ((+rm[3]) - (+rm[1])) / 2 : null
+				};
+			};
+			return { gw: gw, gwStats: match(gw, /^(\d+\.){3}\d+$/) ? pingTarget(gw) : null, inetStats: pingTarget('1.1.1.1') };
+		}
+	},
+	// Live WireGuard peer handshake and transfer telemetry
+	wgStatus: {
+		call: function() {
+			const out = sh('wg show all dump 2>/dev/null').output;
+			const peers = [];
+			for (let l in split(out, '\n')) {
+				const f = split(trim(l), '\t');
+				if (length(f) >= 8) {
+					push(peers, { iface: f[0], pub: f[1], endpoint: f[3], allowed: f[4], handshake: +f[5] || 0, rx: +f[6] || 0, tx: +f[7] || 0 });
+				}
+			}
+			return { now: +(trim(sh('date +%s').output)) || 0, peers: peers };
+		}
+	},
+	// Active conntrack sessions (up to 150)
+	conntrack: {
+		call: function() {
+			const txt = readfile('/proc/net/nf_conntrack') || sh('cat /proc/net/nf_conntrack 2>/dev/null').output || '';
+			const items = [];
+			for (let l in split(txt, '\n')) {
+				if (!trim(l)) continue;
+				const pf = match(l, /^\S+\s+\d+\s+(\S+)\s+/);
+				const proto = pf ? pf[1] : '';
+				const src = (match(l, /src=([^\s]+)/) || [])[1] || '';
+				const dst = (match(l, /dst=([^\s]+)/) || [])[1] || '';
+				const sport = (match(l, /sport=(\d+)/) || [])[1] || '';
+				const dport = (match(l, /dport=(\d+)/) || [])[1] || '';
+				const st = (match(l, /(ESTABLISHED|SYN_SENT|TIME_WAIT|CLOSE|LISTEN)/) || [])[1] || '';
+				let bytes = 0;
+				for (let bm in (match(l, /bytes=(\d+)/g) || [])) bytes += +bm[1];
+				if (src && dst) push(items, { proto: proto, state: st, src: src, sport: sport, dst: dst, dport: dport, bytes: bytes });
+				if (length(items) >= 150) break;
+			}
+			return { items: items };
+		}
+	},
+	// Built-in WAN latency + 10 MB throughput test
+	speedtest: {
+		call: function() {
+			const pOut = sh('/bin/ping -c 4 -W 1 -q 1.1.1.1 2>&1').output;
+			const lm = match(pOut, /(\d+)% packet loss/);
+			const rm = match(pOut, /min\/avg\/max = ([0-9.]+)\/([0-9.]+)\/([0-9.]+)/);
+			const upNow = () => +(split(readfile('/proc/uptime') || '0 0', ' ')[0]);
+			const t0 = upNow();
+			const dl = sh("uclient-fetch -q -T 20 -O /dev/null 'https://speed.cloudflare.com/__down?bytes=10000000' 2>&1");
+			const dt = upNow() - t0;
+			const ok = dl.code == 0 && dt > 0.05;
+			return {
+				ok: ok,
+				error: ok ? '' : (trim(dl.output) || 'download failed'),
+				downMbps: ok ? (10000000 * 8) / (dt * 1000000) : null,
+				elapsedSec: dt > 0 ? dt : null,
+				pingAvg: rm ? +rm[2] : null,
+				pingJitter: rm ? ((+rm[3]) - (+rm[1])) / 2 : null,
+				loss: lm ? +lm[1] : 100
+			};
+		}
+	},
+	// Encrypted DNS (https-dns-proxy) status & control
+	dohStatus: {
+		call: function() {
+			return {
+				running: sh('pgrep -x https-dns-proxy >/dev/null 2>&1').code == 0,
+				enabled: sh('/etc/init.d/https-dns-proxy enabled 2>/dev/null').code == 0
+			};
+		}
+	},
+	dohApply: {
+		args: { on: false },
+		call: function(req) {
+			const on = req.args.on === true || req.args.on === 1 || req.args.on === '1' || req.args.on === 'true';
+			sh(`/etc/init.d/https-dns-proxy ${on ? 'enable' : 'disable'} >/dev/null 2>&1`);
+			sh(`/etc/init.d/https-dns-proxy ${on ? 'restart' : 'stop'} >/dev/null 2>&1`);
+			sh('/etc/init.d/dnsmasq restart >/dev/null 2>&1');
+			return { result: true };
+		}
+	},
+	// Per-SSID Layer-2 bridge QoS (works in AP and Router modes)
+	ssidQosGet: {
+		call: function() { return { rules: readfile('/etc/kb-ssid-qos.nft') || '' }; }
+	},
+	ssidQosSet: {
+		args: { rules: '' },
+		call: function(req) {
+			const rules = req.args.rules || '';
+			if (!length(rules)) {
+				unlink('/etc/kb-ssid-qos.nft');
+				sh('/etc/init.d/kb-ssid-qos stop >/dev/null 2>&1');
+				return { result: true };
+			}
+			if (!match(rules, /^table bridge kb_ssid_qos(\s|\{)/) || match(rules, /(^|\s)include\s|`|\$\(/))
+				return { result: false, error: 'invalid bridge qos ruleset' };
+			writefile('/tmp/kb-ssid-qos-test.nft', rules + '\n');
+			const t = sh('nft -c -f /tmp/kb-ssid-qos-test.nft 2>&1');
+			unlink('/tmp/kb-ssid-qos-test.nft');
+			if (t.code != 0) return { result: false, error: t.output };
+			writefile('/etc/kb-ssid-qos.nft', rules + '\n');
+			sh('/etc/init.d/kb-ssid-qos start >/dev/null 2>&1');
+			return { result: true };
+		}
+	},
 	// the system as KullaBox shows it (no OpenWrt name)
 	about: {
 		call: function() {

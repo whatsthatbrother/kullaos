@@ -44,6 +44,7 @@ CONF = {
     "ddns": {"myddns_ipv4": {".type": "service", "enabled": "0", "service_name": "no-ip.com", "lookup_host": "", "check_interval": "10"}},
     "etherwake": {"setup": {".type": "etherwake", "pathes": "/usr/bin/etherwake"}},
     "uhttpd": {"main": {".type": "uhttpd", "listen_http": ["0.0.0.0:80"], "listen_https": ["0.0.0.0:443"], "redirect_https": "0"}},
+    "https-dns-proxy": {"doh1": {".type": "https-dns-proxy", "resolver_url": "https://cloudflare-dns.com/dns-query", "bootstrap_dns": "1.1.1.1,1.0.0.1", "listen_port": "5053"}},
     "kullabox": {"main": {".type": "kullabox", "mode": "router"}},
     "openvpn": {},
 }
@@ -186,7 +187,7 @@ def call(sid, obj, method, p):
         return [0, {"AA:BB:CC:00:00:01": {"ipaddrs": ["192.168.1.100"], "name": "pajisja-1"}, "AA:BB:CC:00:00:02": {"ipaddrs": ["192.168.1.101"]}}]
     if obj == "kullabox":
         if method == "about":
-            return [0, {"version": "KullaOS 2.0", "base": "25.12.6"}]
+            return [0, {"version": "KullaOS 2.1", "base": "25.12.6"}]
         if method == "hosts":
             return [0, {"hosts": {"aa:bb:cc:00:00:01": {"ip": "192.168.1.100", "name": "pajisja-1"}, "aa:bb:cc:00:00:02": {"ip": "192.168.1.101", "name": ""}}}]
         if method == "setPassword":
@@ -205,9 +206,9 @@ def call(sid, obj, method, p):
         if method == "health":
             return [0, {"cpu": 52.3, "wifi": [{"band": "2.4 GHz", "temp": 47.0}, {"band": "5 GHz", "temp": 58.0}], "storage": {"total": 81920, "used": 2310}, "conntrack": {"count": 214, "max": 15360}}]
         if method == "changelog":
-            return [0, {"releases": [{"name": "KullaBox 1.13", "date": "2026-11-29", "notes": "Online updates through api.github.com."}, {"name": "KullaBox 1.12", "date": "2026-11-29", "notes": "Update diagnosis."}]}]
+            return [0, {"releases": [{"name": "KullaOS 2.1", "date": "2026-12-04", "notes": "KullaOS 2.1 — AP & Router Pro Upgrade with Wi-Fi QR Codes, Multi-AP Fast Roaming (802.11k/v/r), Min-RSSI Signal Guard, Live Wi-Fi Events, Per-Port & Uplink Ping Telemetry, Per-SSID Bandwidth Limits, Encrypted DNS (DoH) & AdBlock, Live Conntrack, and Built-in Speedtest."}]}]
         if method == "updateCheck":
-            return [0, {"current": "KullaOS 1.32", "latest": "KullaOS 1.32", "notes": "All systems nominal"}]
+            return [0, {"current": "KullaOS 2.1", "latest": "KullaOS 2.1", "notes": "All systems nominal"}]
         if method == "updateDiag":
             return [0, {"api.github.com": "ok", "example.com": "ok", "http 1.1.1.1": "ok"}]
         if method == "updateDownload":
@@ -241,6 +242,41 @@ def call(sid, obj, method, p):
             return [0, {"result": True}]
         if method == "online":
             return [0, {"log": "2026-11-29 17:00 online 1.1.1.1"}]
+        if method == "wifiSurvey":
+            return [0, {"radio0": {"busyPct": 34, "noise": -91}, "radio1": {"busyPct": 12, "noise": -95}}]
+        if method == "wifiEvents":
+            return [0, {"events": [
+                {"time": "Fri Dec 04 22:55:10", "band": "5 GHz", "mac": "aa:bb:cc:00:00:01", "type": "connected", "msg": "phy1-ap0: AP-STA-CONNECTED aa:bb:cc:00:00:01"},
+                {"time": "Fri Dec 04 22:51:03", "band": "2.4 GHz", "mac": "aa:bb:cc:00:00:02", "type": "roam", "msg": "phy0-ap0: BSS-TM-RESP aa:bb:cc:00:00:02 status_code=0"},
+                {"time": "Fri Dec 04 22:48:21", "band": "5 GHz", "mac": "aa:bb:cc:00:00:09", "type": "auth_fail", "msg": "phy1-ap0: AP-STA-POSSIBLE-PSK-MISMATCH aa:bb:cc:00:00:09"}
+            ]}]
+        if method == "portStats":
+            t = int(time.time())
+            return [0, {"ports": {
+                "wan": {"up": True, "speed": "1000 Mbps", "rx": t * 250000, "tx": t * 80000, "rxErr": 0, "txErr": 0},
+                "lan1": {"up": True, "speed": "1000 Mbps", "rx": t * 120000, "tx": t * 310000, "rxErr": 0, "txErr": 0},
+                "lan2": {"up": False, "speed": "", "rx": 0, "tx": 0, "rxErr": 0, "txErr": 0},
+                "lan3": {"up": False, "speed": "", "rx": 0, "tx": 0, "rxErr": 0, "txErr": 0}
+            }}]
+        if method == "uplinkPing":
+            return [0, {"gw": "192.168.88.1", "gwStats": {"loss": 0, "avg": 0.4, "jitter": 0.1}, "inetStats": {"loss": 0, "avg": 11.8, "jitter": 0.6}}]
+        if method == "wgStatus":
+            return [0, {"now": int(time.time()), "peers": []}]
+        if method == "conntrack":
+            return [0, {"items": [
+                {"proto": "tcp", "state": "ESTABLISHED", "src": "192.168.1.100", "sport": "54321", "dst": "1.1.1.1", "dport": "443", "bytes": 4259840},
+                {"proto": "udp", "state": "", "src": "192.168.1.101", "sport": "49152", "dst": "8.8.8.8", "dport": "53", "bytes": 18432}
+            ]}]
+        if method == "speedtest":
+            return [0, {"ok": True, "downMbps": 486.4, "elapsedSec": 0.2, "pingAvg": 11.4, "pingJitter": 0.5, "loss": 0}]
+        if method == "dohStatus":
+            return [0, {"running": NFT.get("doh", False), "enabled": NFT.get("doh", False)}]
+        if method == "dohApply":
+            NFT["doh"] = bool(p.get("on")); return [0, {"result": True}]
+        if method == "ssidQosGet":
+            return [0, {"rules": NFT.get("ssid_qos", "")}]
+        if method == "ssidQosSet":
+            NFT["ssid_qos"] = p.get("rules", ""); return [0, {"result": True}]
     if obj == "file" and method == "exec":
         cmd = p.get("command"); a = p.get("params", [])
         out = {"/bin/ping": "PING %s: 56 data bytes\n64 bytes from %s: seq=0 ttl=117 time=8.1 ms\n\n--- ping statistics ---\n4 packets transmitted, 4 packets received, 0%% packet loss" % tuple((a[-1:] or ["?"]) * 2),

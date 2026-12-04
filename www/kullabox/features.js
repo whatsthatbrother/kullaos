@@ -109,13 +109,42 @@ const FEAT = {
         await kbSet('ttl', { mode: m, value: String(v) }); await K.apply();
       }, 'TTL u ruajt'); } };
   },
-  // ---------------- QoS (Cudy: MAC/IP + download + upload) ----------------
+  // ---------------- QoS (Per-SSID Bridge QoS in AP/Router mode + Per-IP NAT QoS in Router mode) ----------------
   async qos() {
-    const kb = await kbSection('qos') || {}; const list = asList(kb.rules).map(x => { const [ip, d, u, c] = x.split('|'); return { ip, d, u, c }; });
-    return { html: `<h2>QoS</h2><div class="card"><div class="scroll"><table><tr><th>IP e pajisjes</th><th>Shkarkimi</th><th>Ngarkimi</th><th>Komenti</th><th></th></tr>
-      ${list.length ? list.map((x, i) => `<tr><td>${esc(x.ip)}</td><td>${esc(x.d)} Mbps</td><td>${esc(x.u)} Mbps</td><td>${esc(x.c || '')}</td><td><button class="btn ghost" data-q="${i}">Hiq</button></td></tr>`).join('') : '<tr><td colspan="5" class="note">Asnjë kufi ende.</td></tr>'}</table></div>
+    const [kb, iwR] = await Promise.all([K.get('kullabox').catch(() => ({})), K.call('iwinfo', 'devices').catch(() => ({}))]);
+    const apIfs = [];
+    for (const d of (iwR.devices || []).filter(x => !/sta/i.test(x))) {
+      const inf = await K.call('iwinfo', 'info', { device: d }).catch(() => ({}));
+      apIfs.push({ dev: d, ssid: inf.ssid || d, band: d.startsWith('phy0') ? '2.4 GHz' : '5 GHz' });
+    }
+    const sqList = asList((kb.ssid_qos || {}).rules).map(x => { const [dev, ssid, d, u] = x.split('|'); return { dev, ssid, d, u }; });
+    const list = asList((kb.qos || {}).rules).map(x => { const [ip, d, u, c] = x.split('|'); return { ip, d, u, c }; });
+    const devOpts = apIfs.length ? apIfs.map(a => [`${a.dev}|${a.ssid}`, `${a.ssid} (${a.band} · ${a.dev})`]) : [['phy0-ap0|Wi-Fi', 'phy0-ap0']];
+    return { html: `<h2>QoS</h2>
+      <div class="card" style="margin-bottom:14px"><h4 style="margin-top:0">${esc(tr('Kufizimi sipas SSID-it (AP & Ruter)'))}</h4>
+      <div class="scroll"><table><tr><th>SSID</th><th>Ndërfaqja</th><th>Shkarkimi</th><th>Ngarkimi</th><th></th></tr>
+      ${sqList.length ? sqList.map((x, i) => `<tr><td><b>${esc(x.ssid)}</b></td><td><code>${esc(x.dev)}</code></td><td>${esc(x.d)} Mbps</td><td>${esc(x.u)} Mbps</td><td><button class="btn ghost sm" data-sq="${i}">Hiq</button></td></tr>`).join('') : `<tr><td colspan="5" class="note">${esc(tr('Asnjë kufi sipas SSID-it ende.'))}</td></tr>`}</table></div>
+      <h4 style="margin-top:14px">${esc(tr('Shto kufi SSID'))}</h4>${form([field('SSID', sel('sqd', devOpts, devOpts[0][0])), field('Shkarkimi (Mbps)', inp('sqdn', '', '25', 'number')), field('Ngarkimi (Mbps)', inp('squp', '', '10', 'number'))], 'Shto dhe zbato', 'sqadd')}
+      <p class="note">${esc(tr('Punon drejtpërdrejt në bridge (edhe në mënyrën AP pas MikroTik-ut).'))}</p></div>
+      <div class="card"><h4 style="margin-top:0">${esc(tr('Kufizimi sipas IP-së (Mënyra Ruter)'))}</h4>${RT.includes(mode) ? '' : `<p class="note">${esc(tr('Kufizimi sipas IP-së përdoret në mënyrën Ruter; në AP përdor kufizimin sipas SSID-it lart.'))}</p>`}
+      <div class="scroll"><table><tr><th>IP e pajisjes</th><th>Shkarkimi</th><th>Ngarkimi</th><th>Komenti</th><th></th></tr>
+      ${list.length ? list.map((x, i) => `<tr><td>${esc(x.ip)}</td><td>${esc(x.d)} Mbps</td><td>${esc(x.u)} Mbps</td><td>${esc(x.c || '')}</td><td><button class="btn ghost sm" data-q="${i}">Hiq</button></td></tr>`).join('') : '<tr><td colspan="5" class="note">Asnjë kufi ende.</td></tr>'}</table></div>
       <h4 style="margin-top:16px">Shto kufi</h4>${form([field('IP e pajisjes', inp('qi', '', '192.168.10.50'), 'Jepi pajisjes IP fikse te IP/MAC Binding.'), field('Shkarkimi (Mbps)', inp('qd', '', '20', 'number')), field('Ngarkimi (Mbps)', inp('qu', '', '5', 'number')), field('Komenti', inp('qc', '', 'TV'))], 'Shto dhe zbato', 'qadd')}</div>`,
       bind: () => {
+        const saveSsid = async l => {
+          const rules = l.length ? `table bridge kb_ssid_qos {\n\tchain limit {\n\t\ttype filter hook forward priority 0; policy accept;\n${l.map(x => `\t\toifname "${x.dev}" limit rate over ${Math.round(x.d * 125)} kbytes/second drop\n\t\tiifname "${x.dev}" limit rate over ${Math.round(x.u * 125)} kbytes/second drop`).join('\n')}\n\t}\n}` : '';
+          const r = await K.plugin('ssidQosSet', { rules }); if (!r.result) throw new Error(r.error);
+          if (!(await kbSection('ssid_qos'))) await K.add('kullabox', 'kullabox', {}, 'ssid_qos');
+          await K.setList('kullabox', 'ssid_qos', 'rules', l.map(x => [x.dev, x.ssid, x.d, x.u].join('|'))); await K.apply();
+        };
+        document.querySelectorAll('[data-sq]').forEach(b => b.onclick = () => run(() => saveSsid(sqList.filter((_, i) => i !== +b.dataset.sq)), 'Kufiri u hoq'));
+        $('#sqadd').onclick = () => run(async () => {
+          const [dev, ssid] = ($('#sqd').value || '').split('|');
+          const d = +$('#sqdn').value, u = +$('#squp').value;
+          if (!/^[a-z0-9_.-]+$/i.test(dev)) throw new Error('SSID e pavlefshme');
+          if (!(d > 0 && u > 0)) throw new Error('Shpejtësitë duhet > 0');
+          await saveSsid([...sqList.filter(x => x.dev !== dev), { dev, ssid: (ssid || dev).replace(/\|/g, ''), d, u }]);
+        }, 'Kufiri u shtua');
         const save = async l => {
           const rules = l.length ? `chain kb_qos {\n\ttype filter hook forward priority filter - 5; policy accept;\n${l.map(x => `\tip daddr ${x.ip} limit rate over ${Math.round(x.d * 125)} kbytes/second drop\n\tip saddr ${x.ip} limit rate over ${Math.round(x.u * 125)} kbytes/second drop`).join('\n')}\n}` : '';
           const r = await K.plugin('nftSet', { name: 'qos', rules }); if (!r.result) throw new Error(r.error);
@@ -520,6 +549,168 @@ const FEAT = {
     return { html: `<h2>Gjuha</h2><div class="card">${form([field('Gjuha e ndërfaqes', sel('lg', [['en', 'English'], ['sq', 'Shqip']], getLang()))], 'Ruaj')}</div>`,
       bind: () => { $('#save').onclick = () => { setLang($('#lg').value); location.reload(); }; } };
   },
+  // ---------------- Wi-Fi Events Feed (AP & Router) ----------------
+  async wifilog() {
+    const [evR, hR, kb] = await Promise.all([K.plugin('wifiEvents').catch(() => ({ events: [] })), K.plugin('hosts').catch(() => ({})), K.get('kullabox').catch(() => ({}))]);
+    const hosts = hR.hosts || {}, names = kb.names || {};
+    const badge = t => t === 'connected' ? ['ok', 'U lidh'] : t === 'disconnected' ? ['offp', 'U shkëput'] : t === 'auth_fail' ? ['bad', 'Fjalëkalim gabim'] : t === 'roam' ? ['warnp', 'Roaming'] : t === 'radar' ? ['warnp', 'DFS Radar'] : ['warnp', 'Kanali'];
+    const rowHtml = e => {
+      const [cls, lbl] = badge(e.type);
+      const devNm = e.mac ? (names[macKey(e.mac)] || (hosts[e.mac] || {}).name || macVendor(e.mac)) : '–';
+      return `<tr data-ev="${esc(e.type)}"><td><code>${esc(e.time || '–')}</code></td><td><span class="pill ${cls}">${esc(tr(lbl))}</span></td><td>${esc(e.band || '–')}</td><td>${e.mac ? `<b>${esc(devNm)}</b><br><small class="note">${esc(e.mac)}</small>` : '–'}</td><td class="note">${esc(e.msg || '')}</td></tr>`;
+    };
+    return { html: `<h2>${esc(tr('Eventet Wi-Fi'))}</h2><div class="card"><div class="row" style="justify-content:space-between;margin-bottom:12px">
+      <div class="row" style="gap:6px"><button class="btn sm" data-ef="all">${esc(tr('Të gjitha'))}</button><button class="btn ghost sm" data-ef="connected">${esc(tr('Hyrjet'))}</button><button class="btn ghost sm" data-ef="disconnected">${esc(tr('Shkëputjet'))}</button><button class="btn ghost sm" data-ef="alert">${esc(tr('Gabime / Radar'))}</button></div>
+      <div class="row" style="gap:10px"><label class="row" style="gap:6px;font-size:12.5px"><input id="evauto" type="checkbox"> ${esc(tr('Auto (5s)'))}</label><button class="btn ghost sm" id="evref">${esc(tr('Rifresko'))}</button></div></div>
+      <div class="scroll"><table class="evtable"><thead><tr><th>Koha</th><th>Ngjarja</th><th>Brezi</th><th>Pajisja</th><th>Detaje</th></tr></thead><tbody id="evb">${(evR.events || []).length ? evR.events.map(rowHtml).join('') : `<tr><td colspan="5" class="note">${esc(tr('Asnjë ngjarje Wi-Fi ende.'))}</td></tr>`}</tbody></table></div></div>`,
+      bind: () => {
+        let curF = 'all';
+        const applyF = f => {
+          curF = f;
+          document.querySelectorAll('[data-ef]').forEach(b => b.classList.toggle('ghost', b.dataset.ef !== f));
+          document.querySelectorAll('#evb tr[data-ev]').forEach(trEl => {
+            const t = trEl.dataset.ev;
+            trEl.hidden = !(f === 'all' || (f === 'alert' ? ['auth_fail', 'radar', 'roam', 'channel'].includes(t) : t === f));
+          });
+        };
+        document.querySelectorAll('[data-ef]').forEach(b => b.onclick = () => applyF(b.dataset.ef));
+        const refreshEv = async () => {
+          const tbl = document.querySelector('#evb'); if (!tbl) { clearInterval(window.__evT); return; }
+          try {
+            const r = await K.plugin('wifiEvents');
+            tbl.innerHTML = (r.events || []).length ? r.events.map(rowHtml).join('') : `<tr><td colspan="5" class="note">${esc(tr('Asnjë ngjarje Wi-Fi ende.'))}</td></tr>`;
+            applyF(curF);
+          } catch (e) { /* keep */ }
+        };
+        $('#evref').onclick = refreshEv;
+        clearInterval(window.__evT);
+        $('#evauto').onchange = () => { clearInterval(window.__evT); if ($('#evauto').checked) window.__evT = setInterval(refreshEv, 5000); };
+      } };
+  },
+  // ---------------- Encrypted DNS (DoH) + 1-Click AdBlock + Custom DNS & Local Hostnames ----------------
+  async dns() {
+    const [dh, hd, net, kb, dohSt] = await Promise.all([
+      K.get('dhcp'), K.get('https-dns-proxy').catch(() => ({})), K.get('network'), K.get('kullabox').catch(() => ({})), K.plugin('dohStatus').catch(() => ({}))
+    ]);
+    const dm = byType(dh, 'dnsmasq')[0] || {}, wan = net.wan || {};
+    const hds = Object.values(hd).filter(s => s && s['.type'] === 'https-dns-proxy');
+    const firstHd = hds[0] || {};
+    const PRESETS = [
+      ['cf', 'Cloudflare (1.1.1.1)', 'https://cloudflare-dns.com/dns-query', '1.1.1.1,1.0.0.1'],
+      ['cffam', 'Cloudflare Family (Malware+Adult)', 'https://family.cloudflare-dns.com/dns-query', '1.1.1.3,1.0.0.3'],
+      ['quad9', 'Quad9 (Security)', 'https://dns.quad9.net/dns-query', '9.9.9.9,149.112.112.112'],
+      ['adguard', 'AdGuard DNS (AdBlock)', 'https://dns.adguard-dns.com/dns-query', '94.140.14.14,94.140.15.15'],
+      ['google', 'Google DNS', 'https://dns.google/dns-query', '8.8.8.8,8.8.4.4'],
+      ['custom', 'Custom', firstHd.resolver_url || '', firstHd.bootstrap_dns || '1.1.1.1,8.8.8.8']
+    ];
+    const curPre = (PRESETS.find(p => p[0] !== 'custom' && p[2] === firstHd.resolver_url) || PRESETS[5])[0];
+    const dohOn = !!dohSt.running || !!dohSt.enabled || dm.noresolv === '1';
+    const adCats = asList((kb.adblock || {}).cats);
+    const domains = byType(dh, 'domain');
+    return { html: `<h2>DNS & AdBlock</h2><div class="grid">
+      <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h4 style="margin:0">${esc(tr('DNS i enkriptuar (DNS-over-HTTPS)'))}</h4><span class="pill ${dohSt.running ? 'ok' : 'offp'}">${dohSt.running ? tr('Aktiv') : tr('Fikur')}</span></div>
+      ${form([
+        field('Ndezur', cb('dhon', dohOn)),
+        field('Ofruesi DoH', sel('dhpre', PRESETS.map(p => [p[0], p[1]]), curPre)),
+        field('URL e resolver-it', inp('dhurl', firstHd.resolver_url || PRESETS[0][2], 'https://.../dns-query')),
+        field('Bootstrap DNS', inp('dhboot', firstHd.bootstrap_dns || '1.1.1.1,1.0.0.1'))
+      ], 'Ruaj dhe zbato', 'dhsave')}</div>
+      <div class="card"><h4 style="margin-top:0">${esc(tr('Bllokuesi i reklamave (1-Click DNS AdBlock)'))}</h4><p class="note" style="margin-top:0">${esc(tr('Bllokon reklamat, tracker-at dhe telemetrinë për gjithë rrjetin.'))}</p>
+      <div class="form">
+        <label>${esc(tr('Reklama & Analitika'))}</label><div>${cb('ad_ads', adCats.includes('ads'))}</div>
+        <label>${esc(tr('Tracker-a socialë'))}</label><div>${cb('ad_social', adCats.includes('social'))}</div>
+        <label>${esc(tr('Telemetri & Smart TV'))}</label><div>${cb('ad_tel', adCats.includes('telemetry'))}</div>
+        <span></span><div><button class="btn" id="adsave">${esc(tr('Ruaj dhe zbato'))}</button></div></div></div></div>
+      <div class="grid" style="margin-top:14px">
+        <div class="card"><h4 style="margin-top:0">${esc(tr('DNS i personalizuar'))}</h4>${form([
+          field('Mbrojtja nga rebind', cb('dreb', dm.rebind_protection !== '0')),
+          field('Serverët DNS', inp('dsrv', asList(dm.server).filter(x => !x.startsWith('127.0.0.1#')).join(' '), '1.1.1.3 1.0.0.3')),
+          field('Mos përdor DNS-in e ofruesit', cb('dpeer', wan.peerdns === '0'))
+        ], 'Ruaj dhe zbato', 'dnsave')}</div>
+        <div class="card"><h4 style="margin-top:0">${esc(tr('Emrat lokalë DNS (Local Hostnames)'))}</h4>
+        <div class="scroll"><table><tr><th>Domeni</th><th>IP</th><th></th></tr>
+        ${domains.length ? domains.map(d => `<tr><td><b>${esc(d.name)}</b></td><td>${esc(d.ip)}</td><td><button class="btn ghost sm" data-drm="${d['.name']}">Hiq</button></td></tr>`).join('') : `<tr><td colspan="3" class="note">${esc(tr('Asnjë hyrje ende.'))}</td></tr>`}</table></div>
+        <div class="row" style="margin-top:10px;gap:8px"><input id="lhnm" placeholder="kulla.lan" style="max-width:160px"><input id="lhip" placeholder="192.168.1.1" style="max-width:150px"><button class="btn ghost sm" id="lhadd">${esc(tr('Shto'))}</button></div></div></div>`,
+      bind: () => {
+        $('#dhpre').onchange = () => { const p = PRESETS.find(x => x[0] === $('#dhpre').value); if (p && p[0] !== 'custom') { $('#dhurl').value = p[2]; $('#dhboot').value = p[3]; } };
+        $('#dhsave').onclick = () => run(async () => {
+          const on = $('#dhon').checked, url = $('#dhurl').value.trim(), boot = $('#dhboot').value.trim() || '1.1.1.1,1.0.0.1';
+          if (on && !/^https:\/\/\S+/.test(url)) throw new Error('Shkruaj një URL të vlefshme HTTPS');
+          if (firstHd['.name']) await K.set('https-dns-proxy', firstHd['.name'], { resolver_url: url, bootstrap_dns: boot, listen_port: '5053' });
+          else await K.add('https-dns-proxy', 'https-dns-proxy', { resolver_url: url, bootstrap_dns: boot, listen_port: '5053' });
+          const keepS = asList(dm.server).filter(x => !x.startsWith('127.0.0.1#'));
+          await K.set('dhcp', dm['.name'], { noresolv: on ? '1' : '0' });
+          await K.setList('dhcp', dm['.name'], 'server', on ? ['127.0.0.1#5053'] : keepS);
+          await K.apply();
+          await K.plugin('dohApply', { on });
+        }, 'DoH u ruajt');
+        $('#adsave').onclick = () => run(async () => {
+          const c = []; if ($('#ad_ads').checked) c.push('ads'); if ($('#ad_social').checked) c.push('social'); if ($('#ad_tel').checked) c.push('telemetry');
+          if (!(await kbSection('adblock'))) await K.add('kullabox', 'kullabox', {}, 'adblock');
+          await K.setList('kullabox', 'adblock', 'cats', c);
+          await domainsApply(); await K.apply();
+        }, 'AdBlock u ruajt');
+        $('#dnsave').onclick = () => run(async () => {
+          const s = $('#dsrv').value.trim().split(/[\s,]+/).filter(Boolean);
+          await K.set('dhcp', dm['.name'], { rebind_protection: $('#dreb').checked ? '1' : '0' });
+          if (!$('#dhon').checked) await K.setList('dhcp', dm['.name'], 'server', s);
+          await K.set('network', 'wan', { peerdns: $('#dpeer').checked ? '0' : '1' });
+          await K.apply();
+        }, 'DNS u ruajt');
+        document.querySelectorAll('[data-drm]').forEach(b => b.onclick = () => run(async () => { await K.del('dhcp', b.dataset.drm); await K.apply(); }, 'U hoq'));
+        $('#lhadd').onclick = () => run(async () => {
+          const n = $('#lhnm').value.trim(), ip = $('#lhip').value.trim();
+          if (!/^[a-z0-9.-]+$/i.test(n)) throw new Error('Emër i pavlefshëm');
+          if (ip4(ip)) throw new Error(ip4(ip));
+          await K.add('dhcp', 'domain', { name: n, ip }); await K.apply();
+        }, 'U shtua');
+      } };
+  },
+  // ---------------- Live Connections Monitor (Conntrack Inspector) ----------------
+  async conntrack() {
+    const [ctR, hR, kb] = await Promise.all([K.plugin('conntrack').catch(() => ({ items: [] })), K.plugin('hosts').catch(() => ({})), K.get('kullabox').catch(() => ({}))]);
+    const hosts = hR.hosts || {}, names = kb.names || {};
+    const ipName = {};
+    for (const [m, h] of Object.entries(hosts)) if (h.ip) ipName[h.ip] = names[macKey(m)] || h.name || '';
+    const kbFmt = b => b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.round((b || 0) / 1024)} KB`;
+    const rowsHtml = items => items.length ? items.map(x => `<tr data-ct="${esc(`${x.src} ${ipName[x.src] || ''} ${x.dst} ${x.proto} ${x.dport}`)}"><td><b>${esc(ipName[x.src] || x.src)}</b>${ipName[x.src] ? `<br><small class="note">${esc(x.src)}</small>` : ''}</td><td><code>${esc(x.proto.toUpperCase())}</code>${x.sport ? `:${esc(x.sport)}` : ''}</td><td><code>${esc(x.dst)}</code>${x.dport ? `:${esc(x.dport)}` : ''}</td><td>${x.state ? `<span class="pill ${x.state === 'ESTABLISHED' ? 'ok' : 'offp'}">${esc(x.state)}</span>` : '–'}</td><td>${kbFmt(x.bytes)}</td></tr>`).join('') : `<tr><td colspan="5" class="note">${esc(tr('Asnjë lidhje aktive.'))}</td></tr>`;
+    return { html: `<h2>${esc(tr('Lidhjet aktive'))} <span class="pill ok cl-count">${(ctR.items || []).length}</span></h2><div class="card"><div class="row" style="justify-content:space-between;margin-bottom:12px">
+      <input id="ctq" placeholder="${esc(tr('Kërko IP, pajisje, port, protokoll…'))}" style="max-width:300px"><button class="btn ghost sm" id="ctref">${esc(tr('Rifresko'))}</button></div>
+      <div class="scroll"><table><thead><tr><th>Pajisja / Src</th><th>Protokolli</th><th>Destinacioni</th><th>Gjendja</th><th>Trafiku</th></tr></thead><tbody id="ctb">${rowsHtml(ctR.items || [])}</tbody></table></div></div>`,
+      bind: () => {
+        const filter = () => {
+          const q = ($('#ctq').value || '').trim().toLowerCase();
+          document.querySelectorAll('#ctb tr[data-ct]').forEach(trEl => { trEl.hidden = q ? !trEl.dataset.ct.toLowerCase().includes(q) : false; });
+        };
+        $('#ctq').oninput = filter;
+        $('#ctref').onclick = async () => { const r = await K.plugin('conntrack').catch(() => ({ items: [] })); $('#ctb').innerHTML = rowsHtml(r.items || []); filter(); };
+      } };
+  },
+  // ---------------- Built-in WAN Speedtest & Latency ----------------
+  async speedtest() {
+    return { html: `<h2>${esc(tr('Testi i shpejtësisë'))}</h2><div class="card">
+      <div class="stgrid">
+        <div class="stbox"><div class="stval" id="st_dn">–</div><div class="stlbl">Download (Mbps)</div></div>
+        <div class="stbox"><div class="stval" id="st_pg">–</div><div class="stlbl">Ping (ms)</div></div>
+        <div class="stbox"><div class="stval" id="st_jt">–</div><div class="stlbl">Jitter (ms)</div></div>
+        <div class="stbox"><div class="stval" id="st_ls">–</div><div class="stlbl">${esc(tr('Humbje paketash'))}</div></div>
+      </div>
+      <div class="row" style="margin-top:14px"><button class="btn" id="stgo">${esc(tr('Fillo testin'))}</button><span class="note" id="stnote" style="margin:0">${esc(tr('Mat shpejtësinë reale të shkarkimit (10 MB) dhe vonesën nga ruteri drejt internetit.'))}</span></div></div>`,
+      bind: () => {
+        $('#stgo').onclick = () => run(async () => {
+          $('#stgo').disabled = true;
+          $('#stnote').textContent = tr('Duke matur shpejtësinë…');
+          try {
+            const r = await K.plugin('speedtest');
+            $('#st_dn').textContent = r.downMbps != null ? r.downMbps.toFixed(1) : '–';
+            $('#st_pg').textContent = r.pingAvg != null ? r.pingAvg.toFixed(1) : '–';
+            $('#st_jt').textContent = r.pingJitter != null ? r.pingJitter.toFixed(1) : '–';
+            $('#st_ls').textContent = r.loss != null ? `${r.loss}%` : '–';
+            $('#stnote').textContent = r.ok ? tr(`Testi përfundoi në ${r.elapsedSec ? r.elapsedSec.toFixed(1) : '?'} s.`) : tr(`Gabim: ${r.error || 'failed'}`);
+          } finally { $('#stgo').disabled = false; }
+        }, null);
+      } };
+  },
 };
 // a report for support: the diagnosis, the system and the log, as one text file
 async function downloadReport() {
@@ -547,11 +738,17 @@ async function pinStaticIp(mac, ip, name) {
   else await K.add('dhcp', 'host', { name: name || m.replace(/:/g, ''), mac: m, ip });
   await K.apply();
 }
-// dnsmasq: the domains of the domain filter and of the parental web filter, blocked for the whole network
+// dnsmasq: blocked domains from Domain Filter, Parental Control, and 1-Click AdBlock
+const ADBLOCK_CATS = {
+  ads: ['doubleclick.net', 'googlesyndication.com', 'googleadservices.com', 'adservice.google.com', 'ads.yahoo.com', 'adnxs.com', 'taboola.com', 'outbrain.com', 'criteo.com', 'pubmatic.com', 'rubiconproject.com', 'openx.net', 'amazon-adsystem.com', 'scorecardresearch.com', 'ads.mopub.com'],
+  social: ['graph.facebook.com', 'pixel.facebook.com', 'connect.facebook.net', 'analytics.tiktok.com', 'ads-api.twitter.com', 'analytics.twitter.com', 'sc-static.net', 'tr.snapchat.com'],
+  telemetry: ['app-measurement.com', 'firebaselogging.googleapis.com', 'telemetry.microsoft.com', 'vortex.data.microsoft.com', 'metrics.icloud.com', 'samsungcloudsolution.com', 'lgsmartad.com', 'scribe.logs.roku.com']
+};
 async function domainsApply() {
   const kb = await K.get('kullabox').catch(() => ({}));
-  const d = kb.domains || {}, p = kb.parental || {};
-  const list = [...new Set([...(d.enabled === '1' ? asList(d.list) : []), ...asList(p.words)])];
+  const d = kb.domains || {}, p = kb.parental || {}, ab = kb.adblock || {};
+  const abList = asList(ab.cats).flatMap(c => ADBLOCK_CATS[c] || []);
+  const list = [...new Set([...(d.enabled === '1' ? asList(d.list) : []), ...asList(p.words), ...abList])];
   const dh = await K.get('dhcp'); const dm = byType(dh, 'dnsmasq')[0];
   const keep = asList(dm.address).filter(a => !/\/0\.0\.0\.0$|\/::$/.test(a) || !a.startsWith('/'));
   await K.setList('dhcp', dm['.name'], 'address', [...keep, ...list.flatMap(x => [`/${x}/0.0.0.0`, `/${x}/::`])]);
@@ -560,20 +757,20 @@ async function domainsApply() {
 (function () {
   const put = (arr, items) => { arr.length = 0; items.forEach(i => arr.push(i)); };
   put(ADV['Rrjeti'], [['vlan', 'VLAN dhe portat', 'net', ALL], ['lanwan', 'LAN/WAN switch', 'sw', ['router', 'wisp']], ['lan', 'LAN', 'lan', ALL], ['dhcp', 'Serveri DHCP', 'dhcp', ALL],
-    ['ipv6', 'IPv6', 'v6', RT], ['igmp', 'IGMP', 'igmp', ALL], ['iptv', 'IPTV/VLAN', 'tv', ['router']], ['qos', 'QoS', 'qos', RT], ['dns', 'DNS i personalizuar', 'dns', RT], ['ddns', 'DDNS', 'ddns', RT],
+    ['ipv6', 'IPv6', 'v6', RT], ['igmp', 'IGMP', 'igmp', ALL], ['iptv', 'IPTV/VLAN', 'tv', ['router']], ['qos', 'QoS', 'qos', ALL], ['dns', 'DNS & AdBlock', 'dns', RT], ['ddns', 'DDNS', 'ddns', RT],
     ['route', 'Rrugët statike', 'route', RT], ['fwd', 'Port forwards', 'fwd', RT], ['trig', 'Port trigger', 'trig', RT], ['dmz', 'DMZ', 'dmz', RT], ['online', 'Kontrolli i internetit', 'check', RT], ['ttl', 'TTL', 'ttl', RT], ['wol', 'Wake on LAN', 'wol', ALL], ['upnp', 'UPnP', 'upnp', RT]]);
   put(ADV['Siguria'], [['fw', 'Firewall', 'fw', RT], ['macf', 'Filtri MAC', 'mac', RT], ['ipf', 'Filtri IP', 'ipf', RT], ['domf', 'Filtri i domeneve', 'dom', RT], ['bind', 'IP/MAC Binding', 'bind', RT], ['alg', 'ALG', 'alg', RT]]);
   put(ADV['Sistemi'], [['time', 'Ora e sistemit', 'time', ALL], ['firmware', 'Firmware', 'fwup', ALL], ['backup', 'Backup / Rikthim', 'backup', ALL], ['admin', 'Administrimi', 'admin', ALL], ['acct', 'Llogaria e admin-it', 'acct', ALL],
     ['lang', 'Gjuha', 'lang', ALL], ['hostname', 'Emri i pajisjes', 'admin', ALL], ['treboot', 'Rinisja me orar', 'sched', ALL], ['reboot', 'Rinisja', 'reboot', ALL], ['reset', 'Rikthim në fabrikë', 'reset', ALL], ['led', 'LED', 'led', ALL], ['tr069', 'TR069', 'tr', ['router']]]);
   // Wi-Fi and VPN are one menu each, with their pages inside
   window.GROUPS = {
-    wifigrp: ['Wi-Fi', [['wireless', 'Cilësimet e Wi-Fi', 'wifi', ALL], ['clients', 'Klientët Wi-Fi', 'dev', ALL], ['ssids', 'SSID shtesë me VLAN', 'ssid', ALL], ['guest', 'Rrjeti i mysafirëve', 'guest', RT], ['wsch', 'Orari i Wi-Fi', 'sched', ALL], ['wps', 'WPS', 'wifi', ALL]]],
+    wifigrp: ['Wi-Fi', [['wireless', 'Cilësimet e Wi-Fi', 'wifi', ALL], ['clients', 'Klientët Wi-Fi', 'dev', ALL], ['wifilog', 'Eventet Wi-Fi', 'log', ALL], ['ssids', 'SSID shtesë me VLAN', 'ssid', ALL], ['guest', 'Rrjeti i mysafirëve', 'guest', RT], ['wsch', 'Orari i Wi-Fi', 'sched', ALL], ['wps', 'WPS', 'wifi', ALL]]],
     vpngrp: ['VPN', [['vpn', 'WireGuard', 'vpn', RT], ['vpnsrv', 'Serverët VPN', 'vpn', RT], ['vpn2', 'Klientët VPN', 'vpn', RT], ['zerotier', 'ZeroTier', 'net', RT], ['ipsec', 'IPSec', 'acct', RT]]],
   };
   window.GROUP_OF = Object.fromEntries(Object.entries(GROUPS).flatMap(([g, [, items]]) => items.map(x => [x[0], g])));
   GEN.splice(0, GEN.length, ['wanmode', 'Mënyra e WAN', 'wan', ['router']], ['wisp', 'WISP', 'scan', ['wisp']], ['uplink', 'Rrjeti burim', 'scan', ['ext', 'client']], ['wifigrp', 'Wi-Fi', 'wifi', ALL],
     ['vpngrp', 'VPN', 'vpn', RT], ['devices', 'Pajisjet', 'dev', ALL], ['parental', 'Kontrolli prindëror', 'guest', ['router']], ['portal', 'Captive Portal', 'portal', RT], ['firmware', 'Firmware', 'fwup', ALL]);
-  DIAG.splice(0, DIAG.length, ['diagnosis', 'Diagnoza', 'diag'], ['ping', 'Ping', 'check'], ['traceroute', 'Traceroute', 'route'], ['nslookup', 'Nslookup', 'dns'], ['syslog', 'Regjistri i sistemit', 'log']);
+  DIAG.splice(0, DIAG.length, ['diagnosis', 'Diagnoza', 'diag'], ['speedtest', 'Testi i shpejtësisë', 'check'], ['conntrack', 'Lidhjet aktive', 'net'], ['ping', 'Ping', 'check'], ['traceroute', 'Traceroute', 'route'], ['nslookup', 'Nslookup', 'dns'], ['syslog', 'Regjistri i sistemit', 'log']);
   [...GEN, ...Object.values(ADV).flat(), ...DIAG, ...Object.values(GROUPS).flatMap(g => g[1])].forEach(x => { TITLE[x[0]] = x[1]; });
   ['trig', 'tr069'].forEach(k => { const t = [...GEN, ...Object.values(ADV).flat()].find(x => x[0] === k); if (t) t[5] = 'no'; });
   const base = pageFor;

@@ -1,0 +1,10 @@
+#!/bin/sh /etc/rc.common
+# KullaOS: per-SSID Layer-2 bridge bandwidth limits (works in AP and Router modes)
+START=99
+start() {
+	nft delete table bridge kb_ssid_qos 2>/dev/null
+	[ -s /etc/kb-ssid-qos.nft ] && nft -f /etc/kb-ssid-qos.nft
+}
+stop() {
+	nft delete table bridge kb_ssid_qos 2>/dev/null
+}
