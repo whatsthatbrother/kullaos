@@ -374,7 +374,7 @@ async function pAction(key) {
 async function pDiag(key) {
   if (key === 'syslog') { const log = await exec('/sbin/logread', ['-l', '200']); return { html: `<h2>Regjistri i sistemit</h2><div class="card"><div class="row" style="margin-bottom:8px"><button class="btn ghost" onclick="downloadReport()">Shkarko</button></div><pre>${esc(log)}</pre></div>` }; }
   return { html: `<h2>${TITLE[key]}</h2><div class="card"><div class="row"><input id="host" value="${key === 'nslookup' ? 'google.com' : '8.8.8.8'}" style="max-width:240px"><button class="btn" id="go">Nise</button></div><pre id="out">…</pre></div>`,
-    bind: () => { $('#go').onclick = () => run(async () => { $('#out').textContent = 'Duke punuar…'; const h = $('#host').value.trim(); if (!/^[A-Za-z0-9.:-]+$/.test(h)) throw new Error('Adresë e pavlefshme'); $('#out').textContent = await exec({ ping: '/bin/ping', traceroute: '/usr/bin/traceroute', nslookup: '/usr/bin/nslookup' }[key], key === 'ping' ? ['-c', '4', '-W', '2', h] : key === 'traceroute' ? ['-w', '2', '-q', '1', '-m', '15', h] : [h]); }, null); } };
+    bind: () => { $('#go').onclick = () => run(async () => { $('#out').textContent = tr('Duke punuar…'); const h = $('#host').value.trim(); if (!/^[A-Za-z0-9.:-]+$/.test(h)) throw new Error('Adresë e pavlefshme'); $('#out').textContent = await exec({ ping: '/bin/ping', traceroute: '/usr/bin/traceroute', nslookup: '/usr/bin/nslookup' }[key], key === 'ping' ? ['-c', '4', '-W', '2', h] : key === 'traceroute' ? ['-w', '2', '-q', '1', '-m', '15', h] : [h]); }, null); } };
 }
 // Quick Setup pictures: what each mode connects to what (24x24 grid, drawn with the tile stroke style)
 const MP = (body) => `<svg viewBox="0 0 64 40" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
@@ -512,6 +512,7 @@ async function pFirmware() {
     <div id="wn" class="whatsnew" hidden></div>
     <h3>Nga skedari</h3><div class="row"><input id="ff" type="file" accept=".bin"></div>
     <div class="row" style="margin-top:10px"><button class="btn ghost" id="fc">Ngarko dhe kontrollo</button><button class="btn" id="fi" disabled>Instalo</button></div>
+    <div id="fprog" class="fwprog" hidden><div class="fwprog-top"><span class="fwprog-dot"></span><span class="fwprog-title" id="fpt"></span><span class="fwprog-pct" id="fpp">0%</span></div><div class="fwprog-bar"><i id="fpb"></i></div><div class="fwprog-sub" id="fps"></div></div>
     <pre id="fo" hidden></pre><p class="note">Mos e fik pajisjen gjatë instalimit (3–4 minuta); pastaj kjo faqe lidhet vetë.</p></div>
     <div class="card"><h3 style="margin-top:0">${tr('Ndryshimet')} · ${tr('Versioni aktual')}</h3><div id="cl"><p class="note">Duke lexuar…</p></div></div>`,
     bind: () => {
@@ -561,9 +562,34 @@ async function pFirmware() {
         if (!$('#fk').checked && !keepOff) throw new Error('Fjalëkalimi i root kërkohet');
         sessionStorageSet('kb_upd', '');
         const r = await K.plugin('upgrade', { keep: $('#fk').checked }); if (!r.result) throw new Error(r.error || 'Instalimi dështoi');
-        $('#fo').textContent = 'Po instalohet… mos e fik pajisjen.';
-        await sleep(90000);
-        for (let i = 0; i < 60; i++) { try { await fetch('/', { cache: 'no-store' }); location.href = '/'; return; } catch (e) { await sleep(5000); } }
+        ['#uc', '#ud', '#fc', '#fi', '#ff'].forEach(s => { const e = $(s); if (e) e.disabled = true; });
+        $('#fo').hidden = true; $('#wn').hidden = true; $('#fprog').hidden = false;
+        $('#fpt').textContent = tr('Po instalohet… mos e fik pajisjen.');
+        let sec = 0;
+        let tm;
+        const step = () => {
+          const bar = $('#fpb'), pctEl = $('#fpp'), subEl = $('#fps');
+          if (!bar || !pctEl || !subEl) { if (tm) clearInterval(tm); return; }
+          sec++;
+          const pct = Math.min(96, Math.round(sec < 25 ? (sec / 25) * 45 : sec < 90 ? 45 + ((sec - 25) / 65) * 40 : 85 + ((sec - 90) / 90) * 11));
+          bar.style.width = `${pct}%`; pctEl.textContent = `${pct}%`;
+          subEl.textContent = tr(sec < 25 ? 'Duke shkruar firmware-in…' : sec < 90 ? 'Pajisja po riniset…' : 'Duke pritur rilidhjen e KullaOS…');
+        };
+        step();
+        tm = setInterval(step, 1000);
+        try {
+          await sleep(90000);
+          for (let i = 0; i < 60; i++) {
+            try {
+              await fetch('/', { cache: 'no-store' });
+              clearInterval(tm);
+              if ($('#fpb')) { $('#fpb').style.width = '100%'; $('#fpp').textContent = '100%'; $('#fps').textContent = tr('KullaOS u rikthye — po rifreskohet…'); }
+              await sleep(700);
+              location.href = '/';
+              return;
+            } catch (e) { await sleep(5000); }
+          }
+        } finally { clearInterval(tm); }
       }, null);
     } };
 }

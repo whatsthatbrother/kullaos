@@ -166,6 +166,8 @@ const EN = {
   'Shkruaj përsëri fjalëkalimet e përdoruesve': 'Enter the users\' passwords again', 'Fjalëkalimi 8–64 shenja': 'Password 8–64 characters', 'adresë IPv4 e pavlefshme': 'invalid IPv4 address',
   'Jep një ID 2–4094 që s\'ekziston': 'Enter an ID 2–4094 that does not exist yet', 'Pajisja s\'u përgjigj; ndryshimi do të kthehet vetë': 'The device did not answer; the change will roll back by itself',
   'Imazhi është i vlefshëm për këtë pajisje': 'The image is valid for this device', 'Po instalohet… mos e fik pajisjen.': 'Installing… do not power off the device.',
+  'Duke shkruar firmware-in…': 'Writing firmware image…', 'Pajisja po riniset…': 'Rebooting router…',
+  'Duke pritur rilidhjen e KullaOS…': 'Waiting for KullaOS to come back online…', 'KullaOS u rikthye — po rifreskohet…': 'KullaOS is back online — reloading…',
   'S\'u gjet radio Wi-Fi': 'No Wi-Fi radio found', 'WPS s\'është ndezur te asnjë Wi-Fi': 'WPS is not on for any Wi-Fi', 'LED-et s\'u ndryshuan': 'The LEDs did not change', 'Ora s\'u vendos': 'The time was not set',
   'Ora duhet YYYY-MM-DD HH:MM': 'Time must be YYYY-MM-DD HH:MM', 'Shkruaj adresën': 'Enter the address',
   'OpenVPN, L2TP, PPTP, ZeroTier dhe IPSec: te „Serverët VPN", „Klientët VPN", „ZeroTier" dhe „IPSec".': 'OpenVPN, L2TP, PPTP, ZeroTier and IPSec: under "VPN Servers", "VPN Clients", "ZeroTier" and "IPSec".',

@@ -2,6 +2,10 @@
 
 All releases of **KullaOS** (Web UI + router firmware for Cudy WR3000 v1).
 
+## v1.35 — 2026-12-04
+- Redesigned the Firmware installation screen with a Console Light/Dark progress card, live phase status, and full English localization.
+- Fixed remaining untranslated status text in Diagnostic Tools (`Working…`).
+
 ## v1.34 — 2026-12-04
 - Serve the KullaOS Web UI directly at the router root IP (`/`) with an automatic redirect from `/kullabox/` for existing bookmarks.
 - Firmware **Changelog · Current version** card now displays only the current version.
