@@ -17,14 +17,25 @@ if [ -z "$(uci -q get kullabox.main.svcinit)" ]; then
   uci -q set opennds.@opennds[0].enabled=0 && uci commit opennds
   uci set kullabox.main.svcinit=1; uci commit kullabox
 fi
+if [ -z "$(uci -q get kullabox.main.svcinit2)" ]; then
+  uci -q set sqm.@queue[0].enabled=0 && uci -q commit sqm
+  /etc/init.d/sqm disable 2>/dev/null; /etc/init.d/sqm stop 2>/dev/null
+  /etc/init.d/bridger disable 2>/dev/null; /etc/init.d/bridger stop 2>/dev/null
+  uci set kullabox.main.svcinit2=1; uci commit kullabox
+fi
 # the Wi-Fi client IP table starts at every boot
 /etc/init.d/kb-seen enable 2>/dev/null; /etc/init.d/kb-seen start 2>/dev/null
 /etc/init.d/kb-led enable 2>/dev/null; /etc/init.d/kb-led start 2>/dev/null
 /etc/init.d/kb-ssid-qos enable 2>/dev/null; /etc/init.d/kb-ssid-qos start 2>/dev/null
 # 1.31 could leave macfilter=disable after an unblock; invalid MAC filter prevents Wi-Fi startup
 for o in $(uci -q show wireless | grep "macfilter='disable'" | cut -d= -f1); do uci -q delete "$o"; done; uci -q commit wireless
-# Enable multi-core packet steering and sensible Wi-Fi 6 defaults if unset (preserve existing user settings)
-[ -n "$(uci -q get network.@globals[0].packet_steering)" ] || { uci -q set network.@globals[0].packet_steering=1 && uci commit network; }
+# Enable multi-core packet steering v2 (both A53 cores) and sensible Wi-Fi 6 defaults if unset (preserve existing user settings)
+PS_CUR=$(uci -q get network.@globals[0].packet_steering)
+if [ -z "$PS_CUR" ] || [ "$PS_CUR" = "1" ]; then
+  uci -q set network.@globals[0].packet_steering=2
+  uci -q set network.@globals[0].packet_steering_flows=128
+  uci commit network
+fi
 kb_wset() { [ -n "$(uci -q get "$1")" ] || uci -q set "$1=$2"; }
 if [ -n "$(uci -q get wireless.radio0)" ]; then
   kb_wset wireless.radio0.he_bss_color 13

@@ -207,7 +207,7 @@ const methods = {
 			const keep = filter(split(readfile('/etc/crontabs/root') || '', '\n'), l => l != '' && !match(l, regexp(' #kb:' + name + '$')));
 			for (let l in (req.args.lines || [])) {
 				// only "m h dom mon dow command" with the commands KullaBox uses
-				if (!match(l, /^[0-9*\/,-]+ [0-9*\/,-]+ \* \* [0-9*,-]+ (wifi (up|down)|reboot|\/usr\/libexec\/kullabox-online|etherwake -b -i br-lan [0-9a-f:]{17})$/)) return { result: false, error: 'bad line: ' + l };
+				if (!match(l, /^[0-9*\/,-]+ [0-9*\/,-]+ \* \* [0-9*,-]+ (wifi (up|down)|reboot|\/usr\/libexec\/kullabox-(online|autoch|watchdog)|etherwake -b -i br-lan [0-9a-f:]{17})$/)) return { result: false, error: 'bad line: ' + l };
 				push(keep, l + ' #kb:' + name);
 			}
 			writefile('/etc/crontabs/root', join('\n', keep) + '\n');
@@ -499,10 +499,10 @@ const methods = {
 			return { now: +(trim(sh('date +%s').output)) || 0, peers: peers };
 		}
 	},
-	// Active conntrack sessions (up to 150)
+	// Active conntrack sessions (bounded to 180 lines in kernel proc to protect router RAM)
 	conntrack: {
 		call: function() {
-			const txt = readfile('/proc/net/nf_conntrack') || sh('cat /proc/net/nf_conntrack 2>/dev/null').output || '';
+			const txt = sh('head -n 180 /proc/net/nf_conntrack 2>/dev/null').output || '';
 			const items = [];
 			for (let l in split(txt, '\n')) {
 				if (!trim(l)) continue;
@@ -521,7 +521,7 @@ const methods = {
 			return { items: items };
 		}
 	},
-	// Built-in WAN latency + 10 MB throughput test
+	// Built-in WAN latency + 25 MB download + 4 MB upload throughput test
 	speedtest: {
 		call: function() {
 			const pOut = sh('/bin/ping -c 4 -W 1 -q 1.1.1.1 2>&1').output;
@@ -529,13 +529,23 @@ const methods = {
 			const rm = match(pOut, /min\/avg\/max = ([0-9.]+)\/([0-9.]+)\/([0-9.]+)/);
 			const upNow = () => +(split(readfile('/proc/uptime') || '0 0', ' ')[0]);
 			const t0 = upNow();
-			const dl = sh("uclient-fetch -q -T 20 -O /dev/null 'https://speed.cloudflare.com/__down?bytes=10000000' 2>&1");
+			const dl = sh("uclient-fetch -q -T 25 -O /dev/null 'https://speed.cloudflare.com/__down?bytes=25000000' 2>&1");
 			const dt = upNow() - t0;
 			const ok = dl.code == 0 && dt > 0.05;
+			let upMbps = null;
+			if (ok) {
+				sh('dd if=/dev/zero of=/tmp/kb-up.bin bs=1048576 count=4 2>/dev/null');
+				const u0 = upNow();
+				const ul = sh("uclient-fetch -q -T 20 --post-file=/tmp/kb-up.bin -O /dev/null 'https://speed.cloudflare.com/__up' 2>&1");
+				const udt = upNow() - u0;
+				unlink('/tmp/kb-up.bin');
+				if (ul.code == 0 && udt > 0.05) upMbps = (4194304 * 8) / (udt * 1000000);
+			}
 			return {
 				ok: ok,
 				error: ok ? '' : (trim(dl.output) || 'download failed'),
-				downMbps: ok ? (10000000 * 8) / (dt * 1000000) : null,
+				downMbps: ok ? (25000000 * 8) / (dt * 1000000) : null,
+				upMbps: upMbps,
 				elapsedSec: dt > 0 ? dt : null,
 				pingAvg: rm ? +rm[2] : null,
 				pingJitter: rm ? ((+rm[3]) - (+rm[1])) / 2 : null,
@@ -585,6 +595,136 @@ const methods = {
 			sh('/etc/init.d/kb-ssid-qos start >/dev/null 2>&1');
 			return { result: true };
 		}
+	},
+	// Single-call Dashboard telemetry (Ethernet ports + live WAN/Wi-Fi/LAN traffic, zero shell forks)
+	dashboardTick: {
+		call: function() {
+			const num = p => { const v = trim(readfile(p) || ''); return v != '' ? +v : 0; };
+			const ports = {};
+			for (let p in ['wan', 'lan1', 'lan2', 'lan3']) {
+				const base = `/sys/class/net/${p}`;
+				const up = trim(readfile(`${base}/operstate`) || '') == 'up';
+				const sp = num(`${base}/speed`);
+				ports[p] = { up: up, speed: sp > 0 ? `${sp} Mbps` : '', rx: num(`${base}/statistics/rx_bytes`), tx: num(`${base}/statistics/tx_bytes`), rxErr: num(`${base}/statistics/rx_errors`), txErr: num(`${base}/statistics/tx_errors`) };
+			}
+			let wRx = 0, wTx = 0;
+			for (let d in split(trim(sh("ls /sys/class/net 2>/dev/null | grep '^phy.*-ap'").output), '\n')) {
+				if (!d) continue;
+				wRx += num(`/sys/class/net/${d}/statistics/tx_bytes`);
+				wTx += num(`/sys/class/net/${d}/statistics/rx_bytes`);
+			}
+			return {
+				ports: ports,
+				wan: { rx: num('/sys/class/net/wan/statistics/rx_bytes'), tx: num('/sys/class/net/wan/statistics/tx_bytes') },
+				brlan: { rx: num('/sys/class/net/br-lan/statistics/rx_bytes'), tx: num('/sys/class/net/br-lan/statistics/tx_bytes') },
+				wifi: { rx: wRx, tx: wTx }
+			};
+		}
+	},
+	// 802.11v BSS Transition Management client steering (e.g. Sticky 2.4G -> 5G)
+	steerClient: {
+		args: { dev: '', mac: '' },
+		call: function(req) {
+			const dev = req.args.dev || '', mac = lc(req.args.mac || '');
+			if (!match(dev, /^phy[01]-ap\d+$/) || !match(mac, /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/))
+				return { result: false, error: 'invalid device or mac' };
+			const targetPhy = substr(dev, 0, 4) == 'phy0' ? 'phy1' : 'phy0';
+			const tgtDev = trim(sh(`ls /sys/class/net 2>/dev/null | grep '^${targetPhy}-ap' | head -1`).output);
+			const bssid = tgtDev ? lc(trim(readfile(`/sys/class/net/${tgtDev}/address`) || '')) : '';
+			const cmd = bssid
+				? `ubus call hostapd.${dev} bss_transition_request '{"addr":"${mac}","abridged":true,"disassociation_imminent":false,"valid_int":100,"neighbors":["${bssid}"]}' 2>&1`
+				: `ubus call hostapd.${dev} bss_transition_request '{"addr":"${mac}","abridged":true,"disassociation_imminent":false,"valid_int":100}' 2>&1`;
+			const r = sh(cmd);
+			return { result: r.code == 0, output: trim(r.output) };
+		}
+	},
+	// 24h Top Talkers tracked in /tmp RAM (zero flash writes)
+	topTalkers: {
+		call: function() {
+			const now = +(trim(sh('date +%s').output)) || 0;
+			const lines = split(readfile('/tmp/kb-talkers.db') || '', '\n');
+			let since = +(lines[0] || 0) || now;
+			const devs = {};
+			if ((now - since) > 86400) since = now;
+			else {
+				for (let i = 1; i < length(lines); i++) {
+					const f = split(trim(lines[i]), '\t');
+					if (length(f) >= 6) devs[f[0]] = { band: f[1], rx: +f[2], tx: +f[3], lrx: +f[4], ltx: +f[5] };
+				}
+			}
+			for (let obj in split(trim(sh("ls /sys/class/net 2>/dev/null | grep '^phy.*-ap'").output), '\n')) {
+				if (!obj) continue;
+				let res = {};
+				try { res = json(sh(`ubus call hostapd.${obj} get_clients 2>/dev/null`).output || '{}') || {}; } catch (e) { res = {}; }
+				const cls = res.clients || {};
+				for (let mac in cls) {
+					const m = lc(mac), c = cls[mac], b = c.bytes || {};
+					const crx = +(b.tx || 0), ctx = +(b.rx || 0);
+					const prev = devs[m] || { band: '', rx: 0, tx: 0, lrx: 0, ltx: 0 };
+					const drx = crx >= prev.lrx ? crx - prev.lrx : crx;
+					const dtx = ctx >= prev.ltx ? ctx - prev.ltx : ctx;
+					devs[m] = { band: substr(obj, 0, 4) == 'phy0' ? '2.4 GHz' : '5 GHz', rx: prev.rx + drx, tx: prev.tx + dtx, lrx: crx, ltx: ctx };
+				}
+			}
+			const saveLines = ['' + since];
+			const list = [];
+			for (let m in devs) {
+				const x = devs[m];
+				push(saveLines, `${m}\t${x.band}\t${x.rx}\t${x.tx}\t${x.lrx}\t${x.ltx}`);
+				push(list, { mac: m, band: x.band, rx: x.rx, tx: x.tx, total: x.rx + x.tx });
+			}
+			writefile('/tmp/kb-talkers.db', join('\n', saveLines) + '\n');
+			const sorted = sort(list, (a, b) => b.total - a.total);
+			const top = [];
+			for (let i = 0; i < length(sorted) && i < 10; i++) push(top, sorted[i]);
+			return { since: since, items: top };
+		}
+	},
+	topTalkersReset: {
+		call: function() { unlink('/tmp/kb-talkers.db'); return { result: true }; }
+	},
+	// MediaTek WED hardware Wi-Fi acceleration & bridger status/control
+	hwAccelGet: {
+		call: function() {
+			const wedParam = trim(readfile('/sys/module/mt7915e/parameters/wed_enable') || 'N');
+			const mc = readfile('/etc/modules.conf') || '';
+			return {
+				wedActive: wedParam == 'Y' || wedParam == '1',
+				wedConfigured: index(mc, 'options mt7915e wed_enable=Y') >= 0,
+				bridgerEnabled: sh('/etc/init.d/bridger enabled 2>/dev/null').code == 0,
+				bridgerRunning: sh('pgrep -x bridger >/dev/null 2>&1').code == 0
+			};
+		}
+	},
+	hwAccelSet: {
+		args: { wed: false, bridger: false },
+		call: function(req) {
+			const wed = req.args.wed === true || req.args.wed === 1 || req.args.wed === '1';
+			const br = req.args.bridger === true || req.args.bridger === 1 || req.args.bridger === '1';
+			const mc = split(readfile('/etc/modules.conf') || '', '\n');
+			const keep = filter(mc, l => trim(l) != '' && index(l, 'mt7915e wed_enable') < 0);
+			if (wed) push(keep, 'options mt7915e wed_enable=Y');
+			writefile('/etc/modules.conf', join('\n', keep) + '\n');
+			sh(`/etc/init.d/bridger ${br ? 'enable' : 'disable'} >/dev/null 2>&1`);
+			sh(`/etc/init.d/bridger ${br ? 'restart' : 'stop'} >/dev/null 2>&1`);
+			const wedParam = trim(readfile('/sys/module/mt7915e/parameters/wed_enable') || 'N');
+			const curWed = wedParam == 'Y' || wedParam == '1';
+			return { result: true, rebootRequired: curWed != wed };
+		}
+	},
+	// SQM CAKE service reload
+	sqmApply: {
+		args: { on: false },
+		call: function(req) {
+			const on = req.args.on === true || req.args.on === 1 || req.args.on === '1';
+			sh(`/etc/init.d/sqm ${on ? 'enable' : 'disable'} >/dev/null 2>&1`);
+			sh(`/etc/init.d/sqm ${on ? 'restart' : 'stop'} >/dev/null 2>&1`);
+			return { result: true };
+		}
+	},
+	// AP/Router uplink watchdog log
+	watchdogLog: {
+		call: function() { return { log: readfile('/tmp/kullabox-watchdog.log') || '' }; }
 	},
 	// the system as KullaBox shows it (no OpenWrt name)
 	about: {

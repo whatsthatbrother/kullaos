@@ -85,16 +85,31 @@ const FEAT = {
         const [h, m] = t.split(':').map(Number); const r = await K.plugin('cronSet', { name: 'treboot', lines: on ? [`${m} ${h} * * ${dowList(ds)} reboot`] : [] }); if (!r.result) throw new Error(r.error);
       }, 'Rinisja me orar u ruajt'); } };
   },
-  // ---------------- Online detection ----------------
+  // ---------------- Online detection + AP/Router Uplink Watchdog ----------------
   async online() {
-    const kb = await kbSection('online') || {}; const log = (await K.plugin('online')).log || '';
-    return { html: `<h2>Kontrolli i internetit</h2><div class="card">${form([field('Ndezur', cb('oe', kb.enabled === '1')), field('Hosti', inp('oh', kb.host || '1.1.1.1')), field('Çdo (minuta)', inp('op', kb.period || '5', '', 'number'))])}
-      <h4 style="margin-top:16px">Rezultatet e fundit</h4><pre>${esc(log.trim().split('\n').slice(-10).join('\n') || 'Asnjë ende.')}</pre></div>`,
-      bind: () => { $('#save').onclick = () => run(async () => {
-        const h = $('#oh').value.trim(), p = Math.max(1, Math.min(59, +$('#op').value || 5)); if (!/^[A-Za-z0-9.:-]+$/.test(h)) throw new Error('Host i pavlefshëm');
-        const on = $('#oe').checked; await kbSet('online', { enabled: on ? '1' : '0', host: h, period: String(p) }); await K.apply();
-        const r = await K.plugin('cronSet', { name: 'online', lines: on ? [`*/${p} * * * * /usr/libexec/kullabox-online`] : [] }); if (!r.result) throw new Error(r.error);
-      }, 'Kontrolli i internetit u ruajt'); } };
+    const [kb, log, wdLog, cronR] = await Promise.all([
+      K.get('kullabox').catch(() => ({})), K.plugin('online').catch(() => ({ log: '' })), K.plugin('watchdogLog').catch(() => ({ log: '' })), K.plugin('cronGet').catch(() => ({ jobs: {} }))
+    ]);
+    const ol = kb.online || {}, wd = kb.watchdog || {}, wdOn = !!((cronR.jobs || {}).watchdog);
+    return { html: `<h2>Kontrolli i internetit</h2><div class="grid">
+      <div class="card"><h4 style="margin-top:0">${esc(tr('Kontrolli i internetit'))}</h4>${form([field('Ndezur', cb('oe', ol.enabled === '1')), field('Hosti', inp('oh', ol.host || '1.1.1.1')), field('Çdo (minuta)', inp('op', ol.period || '5', '', 'number'))])}
+      <h4 style="margin-top:16px">Rezultatet e fundit</h4><pre>${esc((log.log || '').trim().split('\n').slice(-10).join('\n') || 'Asnjë ende.')}</pre></div>
+      <div class="card"><h4 style="margin-top:0">${esc(tr('Uplink Watchdog (Vetë-rikuperim)'))}</h4><p class="note" style="margin-top:0">${esc(tr('Monitoron gateway-n (MikroTik) ose internetin; pas 3 humbjeve rresht rifreskon lidhjen automatikisht.'))}</p>
+      ${form([field('Ndezur', cb('wde', wdOn)), field('IP e synuar (bosh = gateway)', inp('wdt', wd.target || '', 'auto')), field('Çdo (minuta)', inp('wdp', wd.period || '5', '', 'number'))], 'Ruaj dhe zbato', 'wdsave')}
+      <h4 style="margin-top:16px">${esc(tr('Regjistri i Watchdog'))}</h4><pre>${esc((wdLog.log || '').trim().split('\n').slice(-10).join('\n') || 'Asnjë ende.')}</pre></div></div>`,
+      bind: () => {
+        $('#save').onclick = () => run(async () => {
+          const h = $('#oh').value.trim(), p = Math.max(1, Math.min(59, +$('#op').value || 5)); if (!/^[A-Za-z0-9.:-]+$/.test(h)) throw new Error('Host i pavlefshëm');
+          const on = $('#oe').checked; await kbSet('online', { enabled: on ? '1' : '0', host: h, period: String(p) }); await K.apply();
+          const r = await K.plugin('cronSet', { name: 'online', lines: on ? [`*/${p} * * * * /usr/libexec/kullabox-online`] : [] }); if (!r.result) throw new Error(r.error);
+        }, 'Kontrolli i internetit u ruajt');
+        $('#wdsave').onclick = () => run(async () => {
+          const t = $('#wdt').value.trim(), p = Math.max(1, Math.min(59, +$('#wdp').value || 5)), on = $('#wde').checked;
+          if (t && !/^[A-Za-z0-9.:-]+$/.test(t)) throw new Error('Host i pavlefshëm');
+          await kbSet('watchdog', { enabled: on ? '1' : '0', target: t, period: String(p) }); await K.apply();
+          const r = await K.plugin('cronSet', { name: 'watchdog', lines: on ? [`*/${p} * * * * /usr/libexec/kullabox-watchdog`] : [] }); if (!r.result) throw new Error(r.error);
+        }, 'Watchdog u ruajt');
+      } };
   },
   // ---------------- TTL (Cudy: Disabled / Extend / Spoof LAN / Custom) ----------------
   async ttl() {
@@ -109,9 +124,9 @@ const FEAT = {
         await kbSet('ttl', { mode: m, value: String(v) }); await K.apply();
       }, 'TTL u ruajt'); } };
   },
-  // ---------------- QoS (Per-SSID Bridge QoS in AP/Router mode + Per-IP NAT QoS in Router mode) ----------------
+  // ---------------- QoS (Per-SSID Bridge QoS in AP/Router + Per-IP NAT QoS + SQM CAKE) ----------------
   async qos() {
-    const [kb, iwR] = await Promise.all([K.get('kullabox').catch(() => ({})), K.call('iwinfo', 'devices').catch(() => ({}))]);
+    const [kb, iwR, sqmRaw] = await Promise.all([K.get('kullabox').catch(() => ({})), K.call('iwinfo', 'devices').catch(() => ({})), K.get('sqm').catch(() => ({}))]);
     const apIfs = [];
     for (const d of (iwR.devices || []).filter(x => !/sta/i.test(x))) {
       const inf = await K.call('iwinfo', 'info', { device: d }).catch(() => ({}));
@@ -119,6 +134,8 @@ const FEAT = {
     }
     const sqList = asList((kb.ssid_qos || {}).rules).map(x => { const [dev, ssid, d, u] = x.split('|'); return { dev, ssid, d, u }; });
     const list = asList((kb.qos || {}).rules).map(x => { const [ip, d, u, c] = x.split('|'); return { ip, d, u, c }; });
+    const sqmQ = byType(sqmRaw, 'queue')[0] || {};
+    const sqmDn = sqmQ.download ? Math.round(+sqmQ.download / 1000) : '', sqmUp = sqmQ.upload ? Math.round(+sqmQ.upload / 1000) : '';
     const devOpts = apIfs.length ? apIfs.map(a => [`${a.dev}|${a.ssid}`, `${a.ssid} (${a.band} · ${a.dev})`]) : [['phy0-ap0|Wi-Fi', 'phy0-ap0']];
     return { html: `<h2>QoS</h2>
       <div class="card" style="margin-bottom:14px"><h4 style="margin-top:0">${esc(tr('Kufizimi sipas SSID-it (AP & Ruter)'))}</h4>
@@ -126,6 +143,15 @@ const FEAT = {
       ${sqList.length ? sqList.map((x, i) => `<tr><td><b>${esc(x.ssid)}</b></td><td><code>${esc(x.dev)}</code></td><td>${esc(x.d)} Mbps</td><td>${esc(x.u)} Mbps</td><td><button class="btn ghost sm" data-sq="${i}">Hiq</button></td></tr>`).join('') : `<tr><td colspan="5" class="note">${esc(tr('Asnjë kufi sipas SSID-it ende.'))}</td></tr>`}</table></div>
       <h4 style="margin-top:14px">${esc(tr('Shto kufi SSID'))}</h4>${form([field('SSID', sel('sqd', devOpts, devOpts[0][0])), field('Shkarkimi (Mbps)', inp('sqdn', '', '25', 'number')), field('Ngarkimi (Mbps)', inp('squp', '', '10', 'number'))], 'Shto dhe zbato', 'sqadd')}
       <p class="note">${esc(tr('Punon drejtpërdrejt në bridge (edhe në mënyrën AP pas MikroTik-ut).'))}</p></div>
+      <div class="card" style="margin-bottom:14px"><h4 style="margin-top:0">${esc(tr('SQM Anti-Bufferbloat (CAKE · Mënyra Ruter)'))}</h4>
+      ${form([
+        field('Ndezur', cb('sqmon', sqmQ.enabled === '1')),
+        field('Shkarkimi WAN (Mbps)', inp('sqmd', sqmDn, '90', 'number')),
+        field('Ngarkimi WAN (Mbps)', inp('sqmu', sqmUp, '45', 'number')),
+        field('Algoritmi', sel('sqms', [['piece_of_cake.qos', 'Piece of Cake (I balancuar)'], ['layer_cake.qos', 'Layer Cake (Prioritet Video/Lojëra)']], sqmQ.script || 'piece_of_cake.qos')),
+        field('Lloji i linjës', sel('sqml', [['ethernet', 'Ethernet / Fiber (Overhead 44)'], ['none', 'Pa overhead']], sqmQ.linklayer || 'ethernet'))
+      ], 'Ruaj dhe zbato', 'sqmsave')}
+      <p class="note">${esc(tr('Për rezultat maksimal me SQM në mënyrën Ruter, fikni Hardware Flow Offloading te Firewall.'))}</p></div>
       <div class="card"><h4 style="margin-top:0">${esc(tr('Kufizimi sipas IP-së (Mënyra Ruter)'))}</h4>${RT.includes(mode) ? '' : `<p class="note">${esc(tr('Kufizimi sipas IP-së përdoret në mënyrën Ruter; në AP përdor kufizimin sipas SSID-it lart.'))}</p>`}
       <div class="scroll"><table><tr><th>IP e pajisjes</th><th>Shkarkimi</th><th>Ngarkimi</th><th>Komenti</th><th></th></tr>
       ${list.length ? list.map((x, i) => `<tr><td>${esc(x.ip)}</td><td>${esc(x.d)} Mbps</td><td>${esc(x.u)} Mbps</td><td>${esc(x.c || '')}</td><td><button class="btn ghost sm" data-q="${i}">Hiq</button></td></tr>`).join('') : '<tr><td colspan="5" class="note">Asnjë kufi ende.</td></tr>'}</table></div>
@@ -145,6 +171,14 @@ const FEAT = {
           if (!(d > 0 && u > 0)) throw new Error('Shpejtësitë duhet > 0');
           await saveSsid([...sqList.filter(x => x.dev !== dev), { dev, ssid: (ssid || dev).replace(/\|/g, ''), d, u }]);
         }, 'Kufiri u shtua');
+        $('#sqmsave').onclick = () => run(async () => {
+          const on = $('#sqmon').checked, d = Math.round((+$('#sqmd').value || 0) * 1000), u = Math.round((+$('#sqmu').value || 0) * 1000);
+          if (on && (!(d > 0) || !(u > 0))) throw new Error('Shpejtësitë duhet > 0');
+          const vals = { enabled: on ? '1' : '0', interface: 'wan', download: String(d), upload: String(u), qdisc: 'cake', script: $('#sqms').value, linklayer: $('#sqml').value, overhead: $('#sqml').value === 'ethernet' ? '44' : '0' };
+          if (sqmQ['.name']) await K.set('sqm', sqmQ['.name'], vals); else await K.add('sqm', 'queue', vals);
+          await K.apply();
+          await K.plugin('sqmApply', { on });
+        }, 'SQM u ruajt');
         const save = async l => {
           const rules = l.length ? `chain kb_qos {\n\ttype filter hook forward priority filter - 5; policy accept;\n${l.map(x => `\tip daddr ${x.ip} limit rate over ${Math.round(x.d * 125)} kbytes/second drop\n\tip saddr ${x.ip} limit rate over ${Math.round(x.u * 125)} kbytes/second drop`).join('\n')}\n}` : '';
           const r = await K.plugin('nftSet', { name: 'qos', rules }); if (!r.result) throw new Error(r.error);
@@ -247,24 +281,36 @@ const FEAT = {
     return { html: `<h2>LED</h2><div class="card">${form([field('Dritat e pajisjes', cb('lo', kb.off !== '1'))])}</div>`,
       bind: () => { $('#save').onclick = () => run(async () => { const on = $('#lo').checked; const r = await K.plugin('ledSet', { on }); if (!r.result) throw new Error('LED-et s\'u ndryshuan'); await kbSet('led', { off: on ? '0' : '1' }); await K.apply(); }, 'LED-et u ndryshuan'); } };
   },
-  // ---------------- Administration (Cudy: local HTTPS only, remote management) ----------------
+  // ---------------- Administration (local HTTPS only, remote management, Hardware Offloading / WED) ----------------
   async admin() {
-    const [uh, fw] = await Promise.all([K.get('uhttpd'), K.get('firewall')]); const r = byType(fw, 'rule').find(x => x.name === 'KB-Remote-Admin');
-    return { html: `<h2>Administrimi</h2><div class="card">${form([field('Vetëm HTTPS', cb('ah', (uh.main || {}).redirect_https === '1')),
+    const [uh, fw, hw] = await Promise.all([K.get('uhttpd'), K.get('firewall'), K.plugin('hwAccelGet').catch(() => ({}))]); const r = byType(fw, 'rule').find(x => x.name === 'KB-Remote-Admin');
+    return { html: `<h2>Administrimi</h2><div class="grid"><div class="card"><h4 style="margin-top:0">${esc(tr('Qasja dhe siguria'))}</h4>${form([field('Vetëm HTTPS', cb('ah', (uh.main || {}).redirect_https === '1')),
       field('Menaxherët lokalë', `<textarea id="am" rows="3" style="max-width:360px" placeholder="bosh = të gjitha pajisjet">${esc(byType(fw, 'rule').filter(x => x.name === 'KB-Admin-MAC').map(x => x.src_mac).join('\n'))}</textarea>`, 'Vetëm këto MAC (një për rresht) hapin KullaOS-in dhe SSH-në. Shto patjetër MAC-un e kësaj pajisjeje.'),
-      field('Qasja nga interneti', cb('ar', r && r.enabled !== '0'), 'Lejon hapjen e KullaOS-it nga jashtë (HTTPS). Mbaje fikur nëse s\'të duhet.'), field('Porta e jashtme', inp('ap', r ? r.src_dport : '8443', '', 'number')), field('Vetëm nga IP', inp('ai', r ? r.src_ip || '' : '', 'bosh = nga kudo'))])}</div>`,
-      bind: () => { $('#save').onclick = () => run(async () => {
-        await K.set('uhttpd', 'main', { redirect_https: $('#ah').checked ? '1' : '0' });
-        const on = $('#ar').checked, p = +$('#ap').value, ip = $('#ai').value.trim(); if (!(p >= 1024 && p <= 65535)) throw new Error('Porta 1024–65535'); if (ip && ip4(ip)) throw new Error(ip4(ip));
-        for (const x of byType(fw, 'redirect').filter(x => x.name === 'KB-Remote-Admin')) await K.del('firewall', x['.name']);
-        if (r) await K.del('firewall', r['.name']);
-        if (on) { const v = { name: 'KB-Remote-Admin', src: 'wan', proto: ['tcp'], src_dport: String(p), dest_port: '443', target: 'DNAT' }; if (ip) v.src_ip = ip; await K.add('firewall', 'redirect', v); await K.add('firewall', 'rule', { name: 'KB-Remote-Admin', src: 'wan', proto: ['tcp'], dest_port: '443', target: 'ACCEPT', ...(ip ? { src_ip: ip } : {}) }); }
-        for (const x of byType(fw, 'rule').filter(x => x.name === 'KB-Admin-MAC' || x.name === 'KB-Admin-Other')) await K.del('firewall', x['.name']);
-        const macs = $('#am').value.split(/[\s,]+/).map(x => x.trim().toLowerCase()).filter(Boolean);
-        for (const m of macs) if (!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(m)) throw new Error(`MAC e pavlefshme: ${m}`);
-        if (macs.length) { for (const m of macs) await K.add('firewall', 'rule', { name: 'KB-Admin-MAC', src: 'lan', src_mac: m, proto: ['tcp'], dest_port: ['22', '80', '443'], target: 'ACCEPT' }); await K.add('firewall', 'rule', { name: 'KB-Admin-Other', src: 'lan', proto: ['tcp'], dest_port: ['22', '80', '443'], target: 'REJECT' }); }
-        await K.apply(macs.length > 0);
-      }, 'Administrimi u ruajt'); } };
+      field('Qasja nga interneti', cb('ar', r && r.enabled !== '0'), 'Lejon hapjen e KullaOS-it nga jashtë (HTTPS). Mbaje fikur nëse s\'të duhet.'), field('Porta e jashtme', inp('ap', r ? r.src_dport : '8443', '', 'number')), field('Vetëm nga IP', inp('ai', r ? r.src_ip || '' : '', 'bosh = nga kudo'))])}</div>
+      <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h4 style="margin:0">${esc(tr('Përshpejtimi harduerik (MediaTek WED)'))}</h4><span class="pill ${hw.wedActive ? 'ok' : 'offp'}">${hw.wedActive ? esc(tr('Aktiv')) : esc(tr('Fikur'))}</span></div>
+      ${form([
+        field('MediaTek WED (Wi-Fi Offload)', cb('hw_wed', hw.wedConfigured), 'Kalon trafikun Wi-Fi ↔ Ethernet në harduerin MediaTek PPE (ul CPU dhe temperaturën). Kërkon rinisje.'),
+        field('Bridger (AP Bridge Offload)', cb('hw_br', hw.bridgerEnabled), 'Ndihmon përshpejtimin e bridge-it në mënyrën AP.')
+      ], 'Ruaj dhe zbato', 'hwsave')}</div></div>`,
+      bind: () => {
+        $('#save').onclick = () => run(async () => {
+          await K.set('uhttpd', 'main', { redirect_https: $('#ah').checked ? '1' : '0' });
+          const on = $('#ar').checked, p = +$('#ap').value, ip = $('#ai').value.trim(); if (!(p >= 1024 && p <= 65535)) throw new Error('Porta 1024–65535'); if (ip && ip4(ip)) throw new Error(ip4(ip));
+          for (const x of byType(fw, 'redirect').filter(x => x.name === 'KB-Remote-Admin')) await K.del('firewall', x['.name']);
+          if (r) await K.del('firewall', r['.name']);
+          if (on) { const v = { name: 'KB-Remote-Admin', src: 'wan', proto: ['tcp'], src_dport: String(p), dest_port: '443', target: 'DNAT' }; if (ip) v.src_ip = ip; await K.add('firewall', 'redirect', v); await K.add('firewall', 'rule', { name: 'KB-Remote-Admin', src: 'wan', proto: ['tcp'], dest_port: '443', target: 'ACCEPT', ...(ip ? { src_ip: ip } : {}) }); }
+          for (const x of byType(fw, 'rule').filter(x => x.name === 'KB-Admin-MAC' || x.name === 'KB-Admin-Other')) await K.del('firewall', x['.name']);
+          const macs = $('#am').value.split(/[\s,]+/).map(x => x.trim().toLowerCase()).filter(Boolean);
+          for (const m of macs) if (!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(m)) throw new Error(`MAC e pavlefshme: ${m}`);
+          if (macs.length) { for (const m of macs) await K.add('firewall', 'rule', { name: 'KB-Admin-MAC', src: 'lan', src_mac: m, proto: ['tcp'], dest_port: ['22', '80', '443'], target: 'ACCEPT' }); await K.add('firewall', 'rule', { name: 'KB-Admin-Other', src: 'lan', proto: ['tcp'], dest_port: ['22', '80', '443'], target: 'REJECT' }); }
+          await K.apply(macs.length > 0);
+        }, 'Administrimi u ruajt');
+        $('#hwsave').onclick = () => run(async () => {
+          const res = await K.plugin('hwAccelSet', { wed: $('#hw_wed').checked, bridger: $('#hw_br').checked });
+          toast(res.rebootRequired ? tr('U ruajt (rinis pajisjen që të zbatohet WED)') : tr('Përshpejtimi u ruajt'));
+          render();
+        }, null);
+      } };
   },
   // ---------------- System time (zone, NTP, by hand) ----------------
   async time() {
@@ -315,7 +361,7 @@ const FEAT = {
   // ---------------- other VPN types: L2TP / PPTP client; OpenVPN client from a .ovpn file ----------------
   async vpn2() {
     const net = await K.get('network'); const v = net.vpnc || {};
-    return { html: `<h2>VPN të tjera</h2><div class="grid"><div class="card"><h4>Klienti L2TP / PPTP</h4>${form([field('Ndezur', cb('ve', net.vpnc && v.disabled !== '1')), field('Lloji', sel('vt', [['l2tp', 'L2TP'], ['pptp', 'PPTP']], v.proto || 'l2tp')), field('Serveri', inp('vs', v.server || '', 'vpn.shembull.com')), field('Përdoruesi', inp('vu', v.username || '')), field('Fjalëkalimi', inp('vp', '', '', 'password'))], 'Ruaj dhe zbato', 'vsave')}</div>
+    return { html: `<h2>VPN të tjera</h2><div class="grid"><div class="card"><h4>Klienti L2TP / PPTP</h4>${form([field('Ndezur', cb('ve', net.vpnc && v.disabled !== '1')), field('Lloji', sel('vt', [['l2tp', 'L2TP'], ['pptp', 'PPTP']], v.proto || 'l2tp')), field('Serveri', inp('vs', v.server || '', 'vpn.example.com')), field('Përdoruesi', inp('vu', v.username || '')), field('Fjalëkalimi', inp('vp', '', '', 'password'))], 'Ruaj dhe zbato', 'vsave')}</div>
       <div class="card"><h4>Klienti OpenVPN</h4><p class="note">Ngarko skedarin .ovpn nga ofruesi yt i VPN-it.</p><input id="of" type="file" accept=".ovpn,.conf"><div class="row" style="margin-top:10px"><button class="btn" id="osave">Ngarko dhe ndiz</button><button class="btn ghost" id="ooff">Fik</button></div></div>
       </div>`,
       bind: () => {
@@ -380,10 +426,10 @@ const FEAT = {
     const devIcon = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="11" rx="1.5"/><path d="M8 20h8M12 16v4"/></svg>';
     window.__kbRates = window.__kbRates || {};
     return { html: `<h2>Klientët Wi-Fi <span class="pill ok cl-count">${rows.length}</span></h2><div class="card clcard"><div class="scroll"><table class="ctable"><thead><tr><th>Emri</th><th>Prodhuesi</th><th>Lidhja</th><th>Adresa IP</th><th>Rrjeti Wi-Fi</th><th>Përvoja</th><th>Shkarkim</th><th>Ngarkim</th><th>Përdorimi</th><th>Lidhur prej</th><th></th></tr></thead><tbody>
-      ${rows.length ? rows.map(r => { const h = hosts[r.mac] || {}; const dn = names[macKey(r.mac)] || h.name || ''; const c = r.c; const e = exp(c.signal); return `<tr data-mac="${r.mac}">
+      ${rows.length ? rows.map(r => { const h = hosts[r.mac] || {}; const dn = names[macKey(r.mac)] || h.name || ''; const c = r.c; const e = exp(c.signal); const sticky = r.band === '2.4 GHz' && (c.vht || c.he) && (c.signal || -99) >= -68; const weak = c.signal && c.signal < -78; return `<tr data-mac="${r.mac}">
         <td><div class="cl-name"><span class="cl-dot"></span><span class="cl-ic">${devIcon}</span><div><b>${esc(dn || 'Pa emër')}</b><small>${esc(r.mac)}</small></div></div></td>
         <td class="note">${esc(macVendor(r.mac))}</td>
-        <td>${r.band}, ${std(c)}${c.rate && (c.rate.tx || c.rate.rx) ? `<br><small class="note">${Math.round((c.rate.tx || 0) / 1000)}/${Math.round((c.rate.rx || 0) / 1000)} Mbps</small>` : ''}</td>
+        <td>${r.band}, ${std(c)}${c.rate && (c.rate.tx || c.rate.rx) ? `<br><small class="note">${Math.round((c.rate.tx || 0) / 1000)}/${Math.round((c.rate.rx || 0) / 1000)} Mbps</small>` : ''}${sticky ? ` <span class="pill warnp">${esc(tr('Sticky 2.4G'))}</span>` : weak ? ` <span class="pill bad">${esc(tr('Sinjal i dobët'))}</span>` : ''}</td>
         <td>${esc(h.ip || '–')}</td>
         <td>${esc(r.ssid || '–')}</td>
         <td>${e == null ? '–' : `<span class="cl-exp ${expCls(e)}">${e}%</span><small class="note"> ${c.signal} dBm</small>`}</td>
@@ -391,7 +437,7 @@ const FEAT = {
         <td class="cl-up"><span class="cl-arrow upa">↑</span> <span>–</span></td>
         <td class="cl-use">${c.bytes ? mb((c.bytes.tx || 0) + (c.bytes.rx || 0)) : '–'}</td>
         <td class="cl-time">${c.connected_time ? dur(c.connected_time) : '–'}</td>
-        <td><div class="cl-act"><button class="btn ghost sm" data-ren="${r.mac}" data-cur="${esc(dn)}">Riemërto</button>${h.ip ? `<button class="btn ghost sm" data-pin="${r.mac}|${esc(h.ip)}|${esc(dn)}">Fikso IP</button>` : ''}<button class="btn ghost sm" data-kick="${r.dev}|${r.mac}" title="${esc(tr('Shkëputet dhe lidhet përsëri'))}">Rilidhe</button><button class="btn ghost sm danger" data-block="${r.mac}" title="${esc(tr("S'lidhet më derisa ta zhbllokosh"))}">Blloko</button><button class="btn ghost sm" data-forget="${r.dev}|${r.mac}" title="${esc(tr('Fshin gjithçka që KullaOS di për këtë pajisje'))}">Harroje</button></div></td></tr>`; }).join('')
+        <td><div class="cl-act"><button class="btn ghost sm" data-ren="${r.mac}" data-cur="${esc(dn)}">Riemërto</button>${h.ip ? `<button class="btn ghost sm" data-pin="${r.mac}|${esc(h.ip)}|${esc(dn)}">Fikso IP</button>` : ''}${r.band === '2.4 GHz' && (c.vht || c.he) ? `<button class="btn ghost sm" data-steer="${r.dev}|${r.mac}">${esc(tr('Kalo në 5G'))}</button>` : ''}<button class="btn ghost sm" data-kick="${r.dev}|${r.mac}" title="${esc(tr('Shkëputet dhe lidhet përsëri'))}">Rilidhe</button><button class="btn ghost sm danger" data-block="${r.mac}" title="${esc(tr("S'lidhet më derisa ta zhbllokosh"))}">Blloko</button><button class="btn ghost sm" data-forget="${r.dev}|${r.mac}" title="${esc(tr('Fshin gjithçka që KullaOS di për këtë pajisje'))}">Harroje</button></div></td></tr>`; }).join('')
       : '<tr><td colspan="11" class="note">Asnjë klient Wi-Fi i lidhur.</td></tr>'}</tbody></table></div>
       <p class="note" style="margin-top:8px">Shkarkimi dhe ngarkimi tregojnë shpejtësinë e tanishme dhe rifreskohen çdo 5 sekonda.</p>
       ${rows.length && rows.every(r => !(hosts[r.mac] || {}).ip) ? `<details style="margin-top:12px"><summary class="note">IP-të s'shihen ende: diagnoza</summary><pre>${esc(Object.entries(seen).map(([k, v]) => `${k}: ${v}`).join('\n'))}</pre></details>` : ''}
@@ -415,6 +461,7 @@ const FEAT = {
           const [m, ip, nm] = b.dataset.pin.split('|');
           run(() => pinStaticIp(m, ip, nm), 'IP statike u fiksua');
         });
+        document.querySelectorAll('[data-steer]').forEach(b => b.onclick = () => run(async () => { const [d, m] = b.dataset.steer.split('|'); const r = await K.plugin('steerClient', { dev: d, mac: m }); if (!r.result) throw new Error(r.output || 'Steering failed'); }, 'Kërkesa 802.11v u dërgua'));
         document.querySelectorAll('[data-kick]').forEach(b => b.onclick = () => run(async () => { const [d, m] = b.dataset.kick.split('|'); await K.call(`hostapd.${d}`, 'del_client', { addr: m, reason: 5, deauth: true, ban_time: 0 }); }, 'Klienti u shkëput (mund të lidhet përsëri)'));
         document.querySelectorAll('[data-block]').forEach(b => b.onclick = () => run(async () => { await setBlock(b.dataset.block, true); for (const d of devs) await K.call(`hostapd.${d}`, 'del_client', { addr: b.dataset.block, reason: 5, deauth: true, ban_time: 0 }).catch(() => {}); }, 'Pajisja u bllokua'));
         // Forget: everything KullaBox keeps about the device (block list, fixed address, learned IP, speed history), then a reconnect
@@ -444,6 +491,7 @@ const FEAT = {
         clearInterval(window.__kbClT);
         const tick = async () => {
           if (!document.querySelector('.ctable')) { clearInterval(window.__kbClT); return; }
+          if (document.hidden) return;
           const now = Date.now();
           for (const d of devs) {
             let cl = {}; try { cl = (await K.call(`hostapd.${d}`, 'get_clients')).clients || {}; } catch (e) { continue; }
@@ -576,6 +624,7 @@ const FEAT = {
         document.querySelectorAll('[data-ef]').forEach(b => b.onclick = () => applyF(b.dataset.ef));
         const refreshEv = async () => {
           const tbl = document.querySelector('#evb'); if (!tbl) { clearInterval(window.__evT); return; }
+          if (document.hidden) return;
           try {
             const r = await K.plugin('wifiEvents');
             tbl.innerHTML = (r.events || []).length ? r.events.map(rowHtml).join('') : `<tr><td colspan="5" class="note">${esc(tr('Asnjë ngjarje Wi-Fi ende.'))}</td></tr>`;
@@ -686,16 +735,17 @@ const FEAT = {
         $('#ctref').onclick = async () => { const r = await K.plugin('conntrack').catch(() => ({ items: [] })); $('#ctb').innerHTML = rowsHtml(r.items || []); filter(); };
       } };
   },
-  // ---------------- Built-in WAN Speedtest & Latency ----------------
+  // ---------------- Built-in WAN Latency + Download (25 MB) + Upload (4 MB) Speedtest ----------------
   async speedtest() {
     return { html: `<h2>${esc(tr('Testi i shpejtësisë'))}</h2><div class="card">
       <div class="stgrid">
         <div class="stbox"><div class="stval" id="st_dn">–</div><div class="stlbl">Download (Mbps)</div></div>
+        <div class="stbox"><div class="stval" id="st_up">–</div><div class="stlbl">Upload (Mbps)</div></div>
         <div class="stbox"><div class="stval" id="st_pg">–</div><div class="stlbl">Ping (ms)</div></div>
         <div class="stbox"><div class="stval" id="st_jt">–</div><div class="stlbl">Jitter (ms)</div></div>
         <div class="stbox"><div class="stval" id="st_ls">–</div><div class="stlbl">${esc(tr('Humbje paketash'))}</div></div>
       </div>
-      <div class="row" style="margin-top:14px"><button class="btn" id="stgo">${esc(tr('Fillo testin'))}</button><span class="note" id="stnote" style="margin:0">${esc(tr('Mat shpejtësinë reale të shkarkimit (10 MB) dhe vonesën nga ruteri drejt internetit.'))}</span></div></div>`,
+      <div class="row" style="margin-top:14px"><button class="btn" id="stgo">${esc(tr('Fillo testin'))}</button><span class="note" id="stnote" style="margin:0">${esc(tr('Mat shpejtësinë reale (25 MB ↓ / 4 MB ↑) dhe vonesën nga ruteri drejt internetit.'))}</span></div></div>`,
       bind: () => {
         $('#stgo').onclick = () => run(async () => {
           $('#stgo').disabled = true;
@@ -703,6 +753,7 @@ const FEAT = {
           try {
             const r = await K.plugin('speedtest');
             $('#st_dn').textContent = r.downMbps != null ? r.downMbps.toFixed(1) : '–';
+            $('#st_up').textContent = r.upMbps != null ? r.upMbps.toFixed(1) : '–';
             $('#st_pg').textContent = r.pingAvg != null ? r.pingAvg.toFixed(1) : '–';
             $('#st_jt').textContent = r.pingJitter != null ? r.pingJitter.toFixed(1) : '–';
             $('#st_ls').textContent = r.loss != null ? `${r.loss}%` : '–';
@@ -758,7 +809,7 @@ async function domainsApply() {
   const put = (arr, items) => { arr.length = 0; items.forEach(i => arr.push(i)); };
   put(ADV['Rrjeti'], [['vlan', 'VLAN dhe portat', 'net', ALL], ['lanwan', 'LAN/WAN switch', 'sw', ['router', 'wisp']], ['lan', 'LAN', 'lan', ALL], ['dhcp', 'Serveri DHCP', 'dhcp', ALL],
     ['ipv6', 'IPv6', 'v6', RT], ['igmp', 'IGMP', 'igmp', ALL], ['iptv', 'IPTV/VLAN', 'tv', ['router']], ['qos', 'QoS', 'qos', ALL], ['dns', 'DNS & AdBlock', 'dns', RT], ['ddns', 'DDNS', 'ddns', RT],
-    ['route', 'Rrugët statike', 'route', RT], ['fwd', 'Port forwards', 'fwd', RT], ['trig', 'Port trigger', 'trig', RT], ['dmz', 'DMZ', 'dmz', RT], ['online', 'Kontrolli i internetit', 'check', RT], ['ttl', 'TTL', 'ttl', RT], ['wol', 'Wake on LAN', 'wol', ALL], ['upnp', 'UPnP', 'upnp', RT]]);
+    ['route', 'Rrugët statike', 'route', RT], ['fwd', 'Port forwards', 'fwd', RT], ['trig', 'Port trigger', 'trig', RT], ['dmz', 'DMZ', 'dmz', RT], ['online', 'Kontrolli i internetit', 'check', ALL], ['ttl', 'TTL', 'ttl', RT], ['wol', 'Wake on LAN', 'wol', ALL], ['upnp', 'UPnP', 'upnp', RT]]);
   put(ADV['Siguria'], [['fw', 'Firewall', 'fw', RT], ['macf', 'Filtri MAC', 'mac', RT], ['ipf', 'Filtri IP', 'ipf', RT], ['domf', 'Filtri i domeneve', 'dom', RT], ['bind', 'IP/MAC Binding', 'bind', RT], ['alg', 'ALG', 'alg', RT]]);
   put(ADV['Sistemi'], [['time', 'Ora e sistemit', 'time', ALL], ['firmware', 'Firmware', 'fwup', ALL], ['backup', 'Backup / Rikthim', 'backup', ALL], ['admin', 'Administrimi', 'admin', ALL], ['acct', 'Llogaria e admin-it', 'acct', ALL],
     ['lang', 'Gjuha', 'lang', ALL], ['hostname', 'Emri i pajisjes', 'admin', ALL], ['treboot', 'Rinisja me orar', 'sched', ALL], ['reboot', 'Rinisja', 'reboot', ALL], ['reset', 'Rikthim në fabrikë', 'reset', ALL], ['led', 'LED', 'led', ALL], ['tr069', 'TR069', 'tr', ['router']]]);

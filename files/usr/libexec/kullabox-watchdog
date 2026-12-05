@@ -1,0 +1,35 @@
+#!/bin/sh
+# KullaOS Uplink Watchdog: checks default gateway (or configured IP) and renews DHCP/interface after 3 consecutive failures.
+LOG=/tmp/kullabox-watchdog.log
+FAILF=/tmp/kb-wd-fail
+TARGET=$(uci -q get kullabox.watchdog.target)
+[ -n "$TARGET" ] || TARGET=$(ip route show default 2>/dev/null | awk '{print $3; exit}')
+[ -n "$TARGET" ] || TARGET=1.1.1.1
+
+add_log() {
+	echo "$(date '+%Y-%m-%d %H:%M') $1" >> "$LOG"
+	tail -n 40 "$LOG" > "${LOG}.tmp" 2>/dev/null && mv "${LOG}.tmp" "$LOG"
+}
+
+if ping -c 2 -W 2 "$TARGET" >/dev/null 2>&1; then
+	[ -s "$FAILF" ] && [ "$(cat "$FAILF" 2>/dev/null)" -ge 1 ] && add_log "recovered: $TARGET reachable"
+	echo 0 > "$FAILF"
+	exit 0
+fi
+
+FAILS=$(cat "$FAILF" 2>/dev/null || echo 0)
+FAILS=$((FAILS + 1))
+echo "$FAILS" > "$FAILF"
+add_log "miss #$FAILS: $TARGET unreachable"
+
+if [ "$FAILS" -ge 3 ]; then
+	MODE=$(uci -q get kullabox.main.mode || echo router)
+	if [ "$MODE" = "ap" ] || [ "$MODE" = "ext" ] || [ "$MODE" = "client" ]; then
+		ubus call network.interface.lan renew >/dev/null 2>&1 || /etc/init.d/network reload >/dev/null 2>&1
+		add_log "action: renewed AP lan interface"
+	else
+		ubus call network.interface.wan renew >/dev/null 2>&1 || ifup wan >/dev/null 2>&1
+		add_log "action: renewed Router wan interface"
+	fi
+	echo 0 > "$FAILF"
+fi

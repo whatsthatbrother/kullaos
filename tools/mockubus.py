@@ -46,6 +46,7 @@ CONF = {
     "uhttpd": {"main": {".type": "uhttpd", "listen_http": ["0.0.0.0:80"], "listen_https": ["0.0.0.0:443"], "redirect_https": "0"}},
     "https-dns-proxy": {"doh1": {".type": "https-dns-proxy", "resolver_url": "https://cloudflare-dns.com/dns-query", "bootstrap_dns": "1.1.1.1,1.0.0.1", "listen_port": "5053"}},
     "kullabox": {"main": {".type": "kullabox", "mode": "router"}},
+    "sqm": {"cfg01sqm": {".type": "queue", "enabled": "0", "interface": "wan", "download": "90000", "upload": "45000", "qdisc": "cake", "script": "piece_of_cake.qos", "linklayer": "ethernet", "overhead": "44"}},
     "openvpn": {},
 }
 SESS = {}
@@ -164,7 +165,7 @@ def call(sid, obj, method, p):
     if obj.startswith("hostapd.") and method == "get_clients":
         if obj.endswith("phy1-ap0"):
             return [0, {"clients": {"AA:BB:CC:00:00:01": {"signal": -52, "he": True, "rate": {"rx": 576000, "tx": 864000}, "bytes": {"rx": 52428800, "tx": 1073741824}, "connected_time": 5400}}}]
-        return [0, {"clients": {"AA:BB:CC:00:00:02": {"signal": -61, "ht": True, "rate": {"rx": 72000, "tx": 144000}, "bytes": {"rx": 1048576, "tx": 9437184}, "connected_time": 600}}}]
+        return [0, {"clients": {"AA:BB:CC:00:00:02": {"signal": -61, "ht": True, "vht": True, "rate": {"rx": 72000, "tx": 144000}, "bytes": {"rx": 1048576, "tx": 9437184}, "connected_time": 600}}}]
     if obj.startswith("hostapd.") and method == "del_client":
         return [0]
     if obj == "iwinfo" and method == "info":
@@ -184,12 +185,12 @@ def call(sid, obj, method, p):
             {"ssid": "OfruesiWiFi", "bssid": "A4:2B:B0:00:00:11", "channel": 36, "signal": -58, "encryption": {"enabled": True, "wpa": [2, 3], "authentication": ["psk", "sae"]}},
             {"ssid": "Kafe", "bssid": "F0:9F:C2:00:00:02", "channel": 149, "signal": -82, "encryption": {"enabled": False}}]}]
     if obj == "luci-rpc" and method == "getHostHints":
-        return [0, {"AA:BB:CC:00:00:01": {"ipaddrs": ["192.168.1.100"], "name": "pajisja-1"}, "AA:BB:CC:00:00:02": {"ipaddrs": ["192.168.1.101"]}}]
+        return [0, {"AA:BB:CC:00:00:01": {"ipaddrs": ["192.168.1.100"], "name": "device-1"}, "AA:BB:CC:00:00:02": {"ipaddrs": ["192.168.1.101"]}}]
     if obj == "kullabox":
         if method == "about":
-            return [0, {"version": "KullaOS 2.1", "base": "25.12.6"}]
+            return [0, {"version": "KullaOS 2.2", "base": "25.12.6"}]
         if method == "hosts":
-            return [0, {"hosts": {"aa:bb:cc:00:00:01": {"ip": "192.168.1.100", "name": "pajisja-1"}, "aa:bb:cc:00:00:02": {"ip": "192.168.1.101", "name": ""}}}]
+            return [0, {"hosts": {"aa:bb:cc:00:00:01": {"ip": "192.168.1.100", "name": "device-1"}, "aa:bb:cc:00:00:02": {"ip": "192.168.1.101", "name": ""}}}]
         if method == "setPassword":
             return [0, {"result": 8 <= len(p.get("password", "")) <= 64}]
         if method == "firmwareCheck":
@@ -206,9 +207,9 @@ def call(sid, obj, method, p):
         if method == "health":
             return [0, {"cpu": 52.3, "wifi": [{"band": "2.4 GHz", "temp": 47.0}, {"band": "5 GHz", "temp": 58.0}], "storage": {"total": 81920, "used": 2310}, "conntrack": {"count": 214, "max": 15360}}]
         if method == "changelog":
-            return [0, {"releases": [{"name": "KullaOS 2.1", "date": "2026-12-04", "notes": "KullaOS 2.1 — AP & Router Pro Upgrade with Wi-Fi QR Codes, Multi-AP Fast Roaming (802.11k/v/r), Min-RSSI Signal Guard, Live Wi-Fi Events, Per-Port & Uplink Ping Telemetry, Per-SSID Bandwidth Limits, Encrypted DNS (DoH) & AdBlock, Live Conntrack, and Built-in Speedtest."}]}]
+            return [0, {"releases": [{"name": "KullaOS 2.2", "date": "2026-12-05", "notes": "KullaOS 2.2 — All-new console-styled router firmware and Web UI for Cudy WR3000 v1 with MediaTek WED Hardware Offload, Command Palette (Ctrl+K), Single-Call Dashboard Telemetry, One-Click 5 GHz Band Steering, Top Talkers (24h), Nightly Auto-Channel Optimizer, AP Uplink Watchdog, and SQM CAKE Anti-Bufferbloat."}]}]
         if method == "updateCheck":
-            return [0, {"current": "KullaOS 2.1", "latest": "KullaOS 2.1", "notes": "All systems nominal"}]
+            return [0, {"current": "KullaOS 2.2", "latest": "KullaOS 2.2", "notes": "All systems nominal"}]
         if method == "updateDiag":
             return [0, {"api.github.com": "ok", "example.com": "ok", "http 1.1.1.1": "ok"}]
         if method == "updateDownload":
@@ -268,7 +269,7 @@ def call(sid, obj, method, p):
                 {"proto": "udp", "state": "", "src": "192.168.1.101", "sport": "49152", "dst": "8.8.8.8", "dport": "53", "bytes": 18432}
             ]}]
         if method == "speedtest":
-            return [0, {"ok": True, "downMbps": 486.4, "elapsedSec": 0.2, "pingAvg": 11.4, "pingJitter": 0.5, "loss": 0}]
+            return [0, {"ok": True, "downMbps": 486.4, "upMbps": 245.8, "elapsedSec": 0.6, "pingAvg": 11.4, "pingJitter": 0.5, "loss": 0}]
         if method == "dohStatus":
             return [0, {"running": NFT.get("doh", False), "enabled": NFT.get("doh", False)}]
         if method == "dohApply":
@@ -277,6 +278,37 @@ def call(sid, obj, method, p):
             return [0, {"rules": NFT.get("ssid_qos", "")}]
         if method == "ssidQosSet":
             NFT["ssid_qos"] = p.get("rules", ""); return [0, {"result": True}]
+        if method == "dashboardTick":
+            t = int(time.time())
+            return [0, {
+                "ports": {
+                    "wan": {"up": True, "speed": "1000 Mbps", "rx": t * 280000, "tx": t * 90000, "rxErr": 0, "txErr": 0},
+                    "lan1": {"up": True, "speed": "1000 Mbps", "rx": t * 140000, "tx": t * 320000, "rxErr": 0, "txErr": 0},
+                    "lan2": {"up": False, "speed": "", "rx": 0, "tx": 0, "rxErr": 0, "txErr": 0},
+                    "lan3": {"up": False, "speed": "", "rx": 0, "tx": 0, "rxErr": 0, "txErr": 0}
+                },
+                "wan": {"rx": t * 280000, "tx": t * 90000},
+                "brlan": {"rx": t * 190000, "tx": t * 110000},
+                "wifi": {"rx": t * 240000, "tx": t * 70000}
+            }]
+        if method == "steerClient":
+            return [0, {"result": True, "output": ""}]
+        if method == "topTalkers":
+            return [0, {"since": int(time.time()) - 3600, "items": [
+                {"mac": "aa:bb:cc:00:00:01", "band": "5 GHz", "rx": 1073741824, "tx": 52428800, "total": 1126170624},
+                {"mac": "aa:bb:cc:00:00:02", "band": "2.4 GHz", "rx": 9437184, "tx": 1048576, "total": 10485760}
+            ]}]
+        if method == "topTalkersReset":
+            return [0, {"result": True}]
+        if method == "hwAccelGet":
+            return [0, {"wedActive": NFT.get("wed", False), "wedConfigured": NFT.get("wed", False), "bridgerEnabled": NFT.get("bridger", False), "bridgerRunning": NFT.get("bridger", False)}]
+        if method == "hwAccelSet":
+            NFT["wed"] = bool(p.get("wed")); NFT["bridger"] = bool(p.get("bridger"))
+            return [0, {"result": True, "rebootRequired": bool(p.get("wed"))}]
+        if method == "sqmApply":
+            return [0, {"result": True}]
+        if method == "watchdogLog":
+            return [0, {"log": "2026-12-05 01:30 recovered: 192.168.88.1 reachable"}]
     if obj == "file" and method == "exec":
         cmd = p.get("command"); a = p.get("params", [])
         out = {"/bin/ping": "PING %s: 56 data bytes\n64 bytes from %s: seq=0 ttl=117 time=8.1 ms\n\n--- ping statistics ---\n4 packets transmitted, 4 packets received, 0%% packet loss" % tuple((a[-1:] or ["?"]) * 2),

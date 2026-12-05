@@ -1,0 +1,38 @@
+#!/bin/sh
+# KullaOS Nightly Auto-Channel Optimizer: scans 2.4G (1,6,11) & 5G (36,40,44,48) and picks cleanest channels.
+LOG=/tmp/kullabox-autoch.log
+pick_clean() {
+	DEV="$1"; CHLIST="$2"
+	[ -d "/sys/class/net/$DEV" ] || return
+	RAW=$(iw dev "$DEV" scan 2>/dev/null | awk '/freq:|DS Parameter set: channel|primary channel:/{print}')
+	BEST=""
+	BEST_CNT=9999
+	for CH in $CHLIST; do
+		CNT=$(echo "$RAW" | grep -cE "channel:? $CH\$" 2>/dev/null || echo 0)
+		if [ "$CNT" -lt "$BEST_CNT" ]; then
+			BEST_CNT="$CNT"
+			BEST="$CH"
+		fi
+	done
+	echo "$BEST:$BEST_CNT"
+}
+
+CHANGED=0
+R0=$(pick_clean phy0-ap0 "1 6 11")
+CH0=${R0%%:*}
+if [ -n "$CH0" ] && [ "$(uci -q get wireless.radio0.channel)" != "$CH0" ]; then
+	uci set wireless.radio0.channel="$CH0"
+	CHANGED=1
+fi
+R1=$(pick_clean phy1-ap0 "36 40 44 48")
+CH1=${R1%%:*}
+if [ -n "$CH1" ] && [ "$(uci -q get wireless.radio1.channel)" != "$CH1" ]; then
+	uci set wireless.radio1.channel="$CH1"
+	CHANGED=1
+fi
+echo "$(date '+%Y-%m-%d %H:%M') 2.4G->ch${CH0:-?} 5G->ch${CH1:-?} changed=$CHANGED" >> "$LOG"
+tail -n 30 "$LOG" > "${LOG}.tmp" 2>/dev/null && mv "${LOG}.tmp" "$LOG"
+if [ "$CHANGED" -eq 1 ]; then
+	uci commit wireless
+	wifi reload >/dev/null 2>&1
+fi

@@ -158,7 +158,11 @@ async function statusMore() {
     <div class="card"><h4>IPv6 · VPN</h4><dl class="kv"><dt>IPv6</dt><dd>${a6.length ? esc(a6.join(', ')) : '–'}</dd>
       <dt>Serveri WireGuard</dt><dd>${net.wg0 && net.wg0.disabled !== '1' ? `<span class="pill ok">Ndezur</span> · ${peers} klientë` : '<span class="pill offp">Fikur</span>'}</dd>
       <dt>Klienti VPN</dt><dd>${(net.wgc && net.wgc.disabled !== '1') || (net.vpnc && net.vpnc.disabled !== '1') ? '<span class="pill ok">Ndezur</span>' : '<span class="pill offp">Fikur</span>'}</dd></dl></div>
-    <div class="card"><h4>Lease-t DHCP</h4>${leases.length ? `<div class="scroll"><table><tr><th>Emri</th><th>IP</th><th>MAC</th></tr>${leases.map(([m, h]) => `<tr><td>${esc(h.name || '–')}</td><td>${esc(h.ip)}</td><td>${esc(m)}</td></tr>`).join('')}</table></div>` : '<p class="note">Asnjë lease (në AP adresat i jep ruteri kryesor).</p>'}</div></div>`;
+    <div class="card"><h4>Lease-t DHCP</h4>${leases.length ? `<div class="scroll"><table><tr><th>Emri</th><th>IP</th><th>MAC</th></tr>${leases.map(([m, h]) => `<tr><td>${esc(h.name || '–')}</td><td>${esc(h.ip)}</td><td>${esc(m)}</td></tr>`).join('')}</table></div>` : '<p class="note">Asnjë lease (në AP adresat i jep ruteri kryesor).</p>'}</div>
+    <div class="card" id="talkcard"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h4 style="margin:0">${esc(tr('Top Talkers (Wi-Fi · 24h)'))}</h4><button class="btn ghost sm" type="button" id="talkrst">${esc(tr('Pastro'))}</button></div><div id="talkbody"><p class="note">${esc(tr('Duke lexuar…'))}</p></div></div></div>`;
+}
+function clearPageTimers() {
+  for (const k of ['__panelT', '__trafficT', '__dashT', '__kbClT', '__evT']) { if (window[k]) { clearInterval(window[k]); window[k] = null; } }
 }
 // the ports with their link and the VLANs each one carries (status page)
 // The device's back panel (drawn after the WR3000): 4 antennas, WAN + LAN1-3 with a light each, WPS, RESET, POWER.
@@ -179,38 +183,32 @@ function panelSvg() {
     <circle cx="582" cy="172" r="14" class="pj-box"/><circle cx="582" cy="172" r="6" class="pj-hole"/><circle cx="582" cy="140" r="5" class="pj-led on"/><text x="582" y="214" class="pj-lbl">POWER</text>
   </svg>`;
 }
-async function panelState() {
-  const [g, psR] = await Promise.all([vlanGet(), K.plugin('portStats').catch(() => ({ ports: {} }))]);
-  const ps = psR.ports || {}, now = Date.now();
+function panelPaintFromTick(portsObj) {
+  const now = Date.now(), vl = window.__portVlans || {};
   window.__portPrev = window.__portPrev || {};
-  const inV = p => g.vlans.filter(v => v.ports[p.name]).map(v => `${v.vid}${v.ports[p.name] === 't' ? ' tag' : ''}`);
-  return PANEL_PORTS.map(n => g.ports.find(p => p.name === n) || { name: n, label: n.toUpperCase() }).map(p => {
-    const st = ps[p.name] || {};
+  for (const name of PANEL_PORTS) {
+    const st = (portsObj || {})[name] || {};
+    const up = !!st.up;
     let rate = '';
-    const prev = window.__portPrev[p.name];
-    if (p.up && prev && now > prev.t && st.rx != null) {
+    const prev = window.__portPrev[name];
+    if (up && prev && now > prev.t && st.rx != null) {
       const dt = Math.max(0.5, (now - prev.t) / 1000);
       const rxM = Math.max(0, (st.rx - prev.rx) * 8 / dt / 1e6);
       const txM = Math.max(0, (st.tx - prev.tx) * 8 / dt / 1e6);
       rate = `↓ ${rxM.toFixed(1)} ↑ ${txM.toFixed(1)} Mbps`;
     }
-    if (st.rx != null) window.__portPrev[p.name] = { rx: st.rx, tx: st.tx, t: now };
-    return { name: p.name, up: !!p.up, speed: p.speed || '', vlan: inV(p).join(' · '), rate, err: (st.rxErr || 0) + (st.txErr || 0) };
-  });
-}
-function panelPaint(st) {
-  for (const p of st) {
-    const g = document.querySelector(`.pj[data-port="${p.name}"]`); if (!g) continue;
-    g.querySelector('.pj-led').classList.toggle('on', p.up);
-    const c = document.querySelector(`.pinfo[data-port="${p.name}"]`);
-    if (c) c.innerHTML = `<b>${p.name.toUpperCase()}</b><span class="pill ${p.up ? 'ok' : 'offp'}">${p.up ? esc(p.speed || tr('lidhur')) : tr('pa kabllo')}</span>${p.rate ? `<span class="ptraf">${esc(p.rate)}</span>` : ''}${p.err > 0 ? `<span class="pill bad">ERR ${p.err}</span>` : ''}<span class="note">VLAN ${esc(p.vlan || '–')}</span>`;
+    if (st.rx != null) window.__portPrev[name] = { rx: st.rx, tx: st.tx, t: now };
+    const err = (st.rxErr || 0) + (st.txErr || 0);
+    const g = document.querySelector(`.pj[data-port="${name}"]`);
+    if (g) g.querySelector('.pj-led').classList.toggle('on', up);
+    const c = document.querySelector(`.pinfo[data-port="${name}"]`);
+    if (c) c.innerHTML = `<b>${name.toUpperCase()}</b><span class="pill ${up ? 'ok' : 'offp'}">${up ? esc(st.speed || tr('lidhur')) : tr('pa kabllo')}</span>${rate ? `<span class="ptraf">${esc(rate)}</span>` : ''}${err > 0 ? `<span class="pill bad">ERR ${err}</span>` : ''}<span class="note">VLAN ${esc(vl[name] || '–')}</span>`;
   }
 }
 async function panelHtml() {
-  let st; try { st = await panelState(); } catch (e) { return ''; }
-  const paintWhenShown = (k = 0) => document.querySelector(".pinfo") ? panelPaint(st) : (k < 50 && setTimeout(() => paintWhenShown(k + 1), 100)); paintWhenShown();
-  clearInterval(window.__panelT);
-  window.__panelT = setInterval(async () => { if (!document.querySelector('.panel')) { clearInterval(window.__panelT); return; } try { panelPaint(await panelState()); } catch (e) { /* keep last */ } }, 5000);
+  let g; try { g = await vlanGet(); } catch (e) { return ''; }
+  const inV = p => g.vlans.filter(v => v.ports[p.name]).map(v => `${v.vid}${v.ports[p.name] === 't' ? ' tag' : ''}`);
+  window.__portVlans = Object.fromEntries(PANEL_PORTS.map(n => { const p = g.ports.find(x => x.name === n) || { name: n }; return [n, inV(p).join(' · ')]; }));
   return `<div class="card devpanel">${panelSvg()}<div class="pinfos">${PANEL_PORTS.map(n => `<div class="pinfo" data-port="${n}"></div>`).join('')}</div></div>`;
 }
 // Health: temperatures (CPU, each Wi-Fi radio), RAM, storage, connections
@@ -242,27 +240,17 @@ async function pStatus() {
   let hosts = {}; try { hosts = (await K.plugin('hosts')).hosts || {}; } catch (e) { /* plugin missing */ }
   let about = {}; try { about = await K.plugin('about'); } catch (e) { /* plugin missing */ }
   const rtTraffic = RT.includes(mode);
-  let apDevs = [];
-  if (!rtTraffic) { try { apDevs = ((await K.call('iwinfo', 'devices')).devices || []).filter(d => !/sta/i.test(d)); } catch (e) { /* no iwinfo */ } }
-  const portLabel = rtTraffic ? 'WAN' : (apDevs.length ? 'Wi-Fi' : 'br-lan');
-  clearInterval(window.__trafficT);
   window.__trafficHist = window.__trafficHist || [];
   let prevSample = null;
-  const paintTraffic = async () => {
-    const svg = document.querySelector('#tspark'); if (!svg) { clearInterval(window.__trafficT); return; }
+  const runDashTick = async () => {
+    const svg = document.querySelector('#tspark');
+    if (!svg) { clearInterval(window.__dashT); return; }
+    if (document.hidden) return;
     try {
-      let rx = 0, tx = 0;
-      if (rtTraffic) {
-        const st = (await K.call('network.device', 'status', { name: 'wan' })).statistics || {};
-        rx = +(st.rx_bytes || 0); tx = +(st.tx_bytes || 0);
-      } else if (apDevs.length) {
-        const res = await Promise.all(apDevs.map(d => K.call('network.device', 'status', { name: d }).catch(() => ({}))));
-        for (const r of res) { const st = r.statistics || {}; rx += +(st.tx_bytes || 0); tx += +(st.rx_bytes || 0); }
-      } else {
-        const st = (await K.call('network.device', 'status', { name: 'br-lan' })).statistics || {};
-        rx = +(st.rx_bytes || 0); tx = +(st.tx_bytes || 0);
-      }
-      const now = Date.now();
+      const tick = await K.plugin('dashboardTick');
+      if (tick.ports) panelPaintFromTick(tick.ports);
+      const src = rtTraffic ? (tick.wan || {}) : ((tick.wifi && (tick.wifi.rx || tick.wifi.tx)) ? tick.wifi : (tick.brlan || {}));
+      const rx = +(src.rx || 0), tx = +(src.tx || 0), now = Date.now();
       if (prevSample && now > prevSample.t) {
         const dt = Math.max(0.5, (now - prevSample.t) / 1000);
         const dn = Math.max(0, (rx - prevSample.rx) * 8 / dt / 1e6);
@@ -282,8 +270,26 @@ async function pStatus() {
       }
     } catch (e) { /* keep */ }
   };
-  setTimeout(paintTraffic, 80);
-  window.__trafficT = setInterval(paintTraffic, 3000);
+  setTimeout(runDashTick, 60);
+  window.__dashT = setInterval(runDashTick, 4000);
+  const paintTopTalkers = async () => {
+    const body = document.querySelector('#talkbody'), rst = document.querySelector('#talkrst');
+    if (!body) return;
+    if (rst) rst.onclick = () => run(async () => { await K.plugin('topTalkersReset'); await paintTopTalkers(); }, null);
+    try {
+      const [tt, kb] = await Promise.all([K.plugin('topTalkers'), K.get('kullabox').catch(() => ({}))]);
+      const names = kb.names || {}, items = (tt.items || []).slice(0, 5);
+      const mb = b => b >= 1073741824 ? `${(b / 1073741824).toFixed(2)} GB` : b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.round((b || 0) / 1024)} KB`;
+      if (!items.length) { body.innerHTML = `<p class="note">${esc(tr('Asnjë hyrje ende.'))}</p>`; return; }
+      const topMax = Math.max(1, items[0].total || 1);
+      body.innerHTML = items.map(x => {
+        const nm = names[macKey(x.mac)] || (hosts[x.mac] || {}).name || macVendor(x.mac);
+        const pct = Math.max(4, Math.round(100 * (x.total || 0) / topMax));
+        return `<div class="talk-row"><div style="min-width:110px"><b>${esc(nm !== '–' ? nm : x.mac)}</b><br><small class="note">${esc(x.band || '')}</small></div><div class="talk-bar"><i style="width:${pct}%"></i></div><div style="font:600 11.5px var(--f-mono)">${mb(x.total)}</div></div>`;
+      }).join('');
+    } catch (e) { body.innerHTML = `<p class="note">${esc(tr('Asnjë hyrje ende.'))}</p>`; }
+  };
+  setTimeout(paintTopTalkers, 220);
   const paintUplink = async () => {
     const el = document.querySelector('#upstrip'); if (!el) return;
     try {
@@ -317,7 +323,10 @@ async function pForm(key, fields, opts = {}) {
   return { html: `<h2>${TITLE[key] || key}</h2><div class="card">${f.html}</div>`, bind: () => { $('#save').onclick = () => run(() => f.save(), opts.risky ? 'U zbatua dhe u konfirmua' : 'U ruajt dhe u zbatua'); } };
 }
 async function pWireless() {
-  const [kb, wlRaw, iwDevsR, surv] = await Promise.all([K.get('kullabox').catch(() => ({})), K.get('wireless').catch(() => ({})), K.call('iwinfo', 'devices').catch(() => ({})), K.plugin('wifiSurvey').catch(() => ({}))]);
+  const [kb, wlRaw, iwDevsR, surv, cronR] = await Promise.all([K.get('kullabox').catch(() => ({})), K.get('wireless').catch(() => ({})), K.call('iwinfo', 'devices').catch(() => ({})), K.plugin('wifiSurvey').catch(() => ({})), K.plugin('cronGet').catch(() => ({ jobs: {} }))]);
+  const acJob = (cronR.jobs || {}).autoch || '', acM = /^(\d+)\s+(\d+)\s/.exec(acJob);
+  const acTime = acM ? `${acM[2].padStart(2, '0')}:${acM[1].padStart(2, '0')}` : ((kb.wifi || {}).autoch_time || '04:00');
+  const acOn = !!acJob;
   const smart = (kb.wifi || {}).smart === '1';
   const iwDevs = iwDevsR.devices || [];
   const radioStat = async (bandKey, label, rIdx) => {
@@ -347,6 +356,7 @@ async function pWireless() {
     if (s.encryption === 'none') { for (const k of ['key', 'ieee80211w', 'sae_pwe']) await K.del('wireless', sName, k).catch(() => {}); }
   };
   return { html: `<h2>Wi-Fi</h2>${liveStrip}
+    <div class="card" style="margin-bottom:14px;padding:10px 14px"><label class="row" style="gap:8px;font-size:13px"><input id="wsafe" type="checkbox" checked> <span>${esc(tr('Zbatim i sigurt (kthim automatik pas 60 s nëse humbet lidhja Wi-Fi)'))}</span></label></div>
     <div class="grid" style="margin-bottom:14px">
       <div class="card"><div class="form"><label>Smart Connect</label><div><label class="row" style="gap:8px"><input id="sc" type="checkbox" ${smart ? 'checked' : ''}> <span>${smart ? 'Ndezur' : 'Fikur'}</span></label><div class="note">Një emër dhe një fjalëkalim për të dy brezat; pajisjet zgjedhin vetë brezin (802.11k/v). Emri dhe fjalëkalimi merren nga 2.4G.</div></div><span></span><div><button class="btn" id="scs">Zbato</button></div></div></div>
       <div class="card"><h4 style="margin-top:0">${esc(tr('Roaming Multi-AP (802.11k / v / r)'))}</h4><div class="form">
@@ -357,7 +367,8 @@ async function pWireless() {
     </div>
     <div class="grid"><div class="card"><h4>${smart ? 'Rrjeti Wi-Fi (2.4G + 5G) · radio 2.4G' : 'Wi-Fi 2.4G'}</h4>${a.html}<details class="wadv"><summary>${esc(tr('Cilësime të avancuara Wi-Fi 6 & Roaming'))}</summary>${aAdv.html}</details></div>
       <div class="card"><h4>${smart ? 'Radio 5G' : 'Wi-Fi 5G'}</h4>${smart ? '<p class="note">Smart Connect është ndezur: emri, fjalëkalimi dhe cilësimet e rrjetit merren nga 2.4G. Këtu ndryshon vetëm radioja 5G.</p>' : ''}${b.html}<details class="wadv"><summary>${esc(tr('Cilësime të avancuara Wi-Fi 6 & Roaming'))}</summary>${bAdv.html}</details></div></div>
-    <div class="card" style="margin-top:14px"><div class="row" style="justify-content:space-between;margin-bottom:10px"><h4 style="margin:0">${esc(tr('Analizuesi i kanaleve RF'))}</h4><div class="row" style="gap:8px"><button class="btn ghost sm" id="rf24">${esc(tr('Skano 2.4 GHz'))}</button><button class="btn ghost sm" id="rf5">${esc(tr('Skano 5 GHz'))}</button></div></div><div id="rfres"><p class="note">${esc(tr('Skano'))}…</p></div></div>`,
+    <div class="card" style="margin-top:14px"><div class="row" style="justify-content:space-between;margin-bottom:10px"><h4 style="margin:0">${esc(tr('Analizuesi i kanaleve RF'))}</h4><div class="row" style="gap:8px"><button class="btn ghost sm" id="rf24">${esc(tr('Skano 2.4 GHz'))}</button><button class="btn ghost sm" id="rf5">${esc(tr('Skano 5 GHz'))}</button></div></div><div id="rfres"><p class="note">${esc(tr('Skano'))}…</p></div>
+      <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)" class="row"><label class="row" style="gap:8px;font-size:13px"><input id="ac_on" type="checkbox" ${acOn ? 'checked' : ''}> <b>${esc(tr('Optimizim automatik i kanalit me orar'))}</b></label><input id="ac_tm" value="${esc(acTime)}" placeholder="04:00" style="max-width:90px"><button class="btn ghost sm" id="ac_save">${esc(tr('Ruaj'))}</button></div></div>`,
     bind: () => {
       document.querySelectorAll('[data-wqr]').forEach(btn => btn.onclick = () => {
         const idx = +btn.dataset.wqr, w = wlRaw[`default_radio${idx}`] || {};
@@ -384,21 +395,29 @@ async function pWireless() {
           if (!wlRaw[s]) continue;
           await K.set('wireless', s, on ? { ieee80211r: '1', ieee80211k: '1', bss_transition: '1', mobility_domain: md, ft_over_ds: ds ? '1' : '0', ft_psk_generate_local: '1' } : { ieee80211r: '0' });
         }
-        await K.apply();
+        await K.apply($('#wsafe').checked, 60);
       }, 'Roaming u ruajt');
       $('#save').onclick = () => run(async () => {
         await aAdv.save();
         await a.save();
         await normalizeWifiIface('default_radio0');
         if (smart) await syncShared();
-        await K.apply();
+        await K.apply($('#wsafe').checked, 60);
       }, smart ? 'Wi-Fi u ruajt për të dy brezat' : 'Wi-Fi 2.4G u ruajt');
       $('#save2').onclick = () => run(async () => {
         await bAdv.save();
         await b.save();
         if (!smart) await normalizeWifiIface('default_radio1');
-        await K.apply();
+        await K.apply($('#wsafe').checked, 60);
       }, 'Wi-Fi 5G u ruajt');
+      $('#ac_save').onclick = () => run(async () => {
+        const on = $('#ac_on').checked, tm = $('#ac_tm').value.trim();
+        if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(tm)) throw new Error('Ora duhet HH:MM');
+        const [h, m] = tm.split(':').map(Number);
+        await kbSet('wifi', { autoch_time: tm }); await K.apply();
+        const r = await K.plugin('cronSet', { name: 'autoch', lines: on ? [`${m} ${h} * * * /usr/libexec/kullabox-autoch`] : [] });
+        if (!r.result) throw new Error(r.error);
+      }, 'Orari u ruajt');
       const analyze = band => run(async () => {
         $('#rfres').innerHTML = `<p class="note">${esc(tr('Duke lexuar…'))}</p>`;
         const raw = await scan(band);
@@ -607,7 +626,7 @@ async function pVpn() {
     <div class="card"><h4>Klienti WireGuard</h4><div class="form">
       <label>Ndezur</label><div>${chk('co', cl.on)}</div><label for="cpriv">Çelësi privat</label><div><input id="cpriv" type="password" placeholder="bosh = mbaje të vjetrin"></div>
       <label for="caddr">Adresa</label><div><input id="caddr" value="${esc(cl.address)}" placeholder="10.8.0.2/32"></div><label for="cpub">Çelësi publik i serverit</label><div><input id="cpub" value="${esc(cl.pub)}"></div>
-      <label for="cep">Serveri</label><div><input id="cep" value="${esc(cl.endpoint)}" placeholder="vpn.shembull.com:51820"></div>
+      <label for="cep">Serveri</label><div><input id="cep" value="${esc(cl.endpoint)}" placeholder="vpn.example.com:51820"></div>
       <label>Gjithë trafiku përmes VPN</label><div>${chk('call', cl.all, 'Po')}</div>
       <label>VPN kill switch</label><div>${chk('ckill', cl.kill, 'Po')}<div class="note">Kur VPN-i bie, pajisjet e LAN-it mbeten pa internet në vend që të dalin pa VPN.</div></div>
       <span></span><div><button class="btn" id="csave">Ruaj dhe zbato</button></div></div>
@@ -815,6 +834,7 @@ async function run(fn, ok) {
   catch (e) { toast(e.message || String(e)); }
 }
 async function render() {
+  clearPageTimers();
   $('#tabs').innerHTML = tabsFor().map(([p, l]) => `<button class="tab" role="tab" aria-selected="${p === page}" data-p="${p}">${l}</button>`).join('');
   document.querySelectorAll('.tab').forEach(b => b.onclick = () => go(b.dataset.p));
   $('#modename').textContent = `Mënyra: ${MODES[mode]}`;
@@ -842,16 +862,63 @@ applyTheme((() => { try { return localStorage.getItem('kb_theme') || 'light'; } 
 const tb = $('#themebtn'); if (tb) tb.onclick = () => applyTheme(document.documentElement.classList.contains('dark') ? 'light' : 'dark');
 
 window.showLogin = function () {
+  clearPageTimers();
   document.body.classList.remove('boot'); $('#updwrap').hidden = true; sessionStorageSet('kb_upd', '');
-  $('#tabs').innerHTML = ''; $('#logout').hidden = true;
+  $('#tabs').innerHTML = ''; $('#logout').hidden = true; const cb = $('#cmdbtn'); if (cb) cb.hidden = true;
   $('#main').innerHTML = `<div class="card login"><div class="login-head"><span class="ldot"></span><span>CONNECT // KULLAOS</span></div><div class="row" style="gap:12px;margin-bottom:16px"><img src="kulla.svg" alt="" width="38" height="38" style="border-radius:10px"><div><h2 style="margin:0;font-size:20px">Hyrja</h2><div class="note" style="margin:2px 0 0">KullaOS Web Console</div></div></div><div class="form" style="grid-template-columns:1fr"><label for="u">Përdoruesi</label><input id="u" value="root"><label for="pw">Fjalëkalimi</label><input id="pw" type="password" autocomplete="current-password"><button class="btn" id="go" style="margin-top:6px">Hyr</button><div class="err" id="lerr"></div></div></div>`;
   const doLogin = async () => { try { await K.login($('#u').value, $('#pw').value); await start(); } catch (e) { $('#lerr').textContent = e.message; } };
   $('#go').onclick = doLogin; $('#pw').onkeydown = e => { if (e.key === 'Enter') doLogin(); };
 };
+async function openCmdPalette() {
+  let ov = document.getElementById('cmdmod');
+  if (ov) { ov.remove(); return; }
+  const items = [];
+  const addItems = (cat, p, arr) => arr.forEach(x => {
+    const allowed = !x[3] || x[3].includes(mode);
+    if (allowed && !x[5]) items.push({ label: tr(x[1]), cat: tr(cat), p, s: x[0] });
+  });
+  addItems('Cilësimet e përgjithshme', 'cilesimet', GEN);
+  Object.entries(ADV).forEach(([g, l]) => addItems(g, 'avancuara', l));
+  Object.entries(window.GROUPS || {}).forEach(([, [gt, l]]) => addItems(gt, 'cilesimet', l));
+  DIAG.forEach(x => items.push({ label: tr(x[1]), cat: tr('Mjetet e diagnostikës'), p: 'diagnostike', s: x[0] }));
+  const [hR, kb] = await Promise.all([K.plugin('hosts').catch(() => ({})), K.get('kullabox').catch(() => ({}))]);
+  const names = kb.names || {};
+  for (const [m, h] of Object.entries(hR.hosts || {})) {
+    const nm = names[macKey(m)] || h.name || macVendor(m);
+    items.push({ label: `${nm !== '–' ? nm : m} (${h.ip || m})`, cat: tr('Pajisjet'), p: 'cilesimet', s: 'devices' });
+  }
+  ov = document.createElement('div'); ov.id = 'cmdmod'; ov.className = 'cmd-bg';
+  ov.innerHTML = `<div class="card cmd-box"><input id="cmdq" placeholder="${esc(tr('Kërko faqe ose pajisje…'))}" autocomplete="off"><div class="cmd-list" id="cmdl"></div></div>`;
+  document.body.appendChild(ov);
+  let idx = 0, shown = [];
+  const draw = () => {
+    const q = ($('#cmdq').value || '').trim().toLowerCase();
+    shown = (q ? items.filter(x => `${x.label} ${x.cat}`.toLowerCase().includes(q)) : items).slice(0, 12);
+    if (idx >= shown.length) idx = 0;
+    $('#cmdl').innerHTML = shown.map((x, i) => `<button type="button" class="cmd-row${i === idx ? ' act' : ''}" data-ci="${i}"><span>${esc(x.label)}</span><span class="cmd-cat">${esc(x.cat)}</span></button>`).join('') || `<p class="note" style="margin:6px 4px">${esc(tr('Asnjë rezultat.'))}</p>`;
+    document.querySelectorAll('[data-ci]').forEach(b => b.onclick = () => { const it = shown[+b.dataset.ci]; close(); go(it.p, it.s); });
+  };
+  const close = () => { ov.remove(); document.removeEventListener('keydown', onK); };
+  const onK = e => {
+    if (e.key === 'Escape') { close(); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); if (shown.length) { idx = (idx + 1) % shown.length; draw(); } }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); if (shown.length) { idx = (idx - 1 + shown.length) % shown.length; draw(); } }
+    else if (e.key === 'Enter' && shown[idx]) { e.preventDefault(); const it = shown[idx]; close(); go(it.p, it.s); }
+  };
+  document.addEventListener('keydown', onK);
+  ov.onclick = e => { if (e.target === ov) close(); };
+  $('#cmdq').oninput = () => { idx = 0; draw(); };
+  draw(); $('#cmdq').focus();
+}
 async function start() {
   if (K.sid === NULL_SID) { window.showLogin(); return; }
   try { const kb = await K.get('kullabox').catch(e => { if (/Seanca|Access/.test(e.message)) throw e; return {}; }); await K.call('system', 'board'); mode = (kb.main && kb.main.mode) || 'router'; } catch (e) { window.showLogin(); return; }
   $('#logout').hidden = false; $('#logout').onclick = async () => { try { await K.call('session', 'destroy', {}); } catch (e) { /* gone */ } K.logout(); };
+  const cbtn = $('#cmdbtn'); if (cbtn) { cbtn.hidden = false; cbtn.onclick = openCmdPalette; }
+  if (!window.__cmdKeyBound) {
+    window.__cmdKeyBound = true;
+    document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && K.sid !== NULL_SID) { e.preventDefault(); openCmdPalette(); } });
+  }
   await render(); document.body.classList.remove('boot');
   updateBanner();
   // deep-link to a specific page (#s=key)
