@@ -105,7 +105,7 @@ pre{font:12.5px/1.5 var(--f-mono);background:var(--surface);border:1px solid var
 .curtag{position:absolute;top:10px;right:10px;background:#3b82f6;color:#fff;font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:4px;text-transform:uppercase}
 .cl{padding:10px 0;border-bottom:1px solid var(--line)}.cl:last-child{border:0}.cl div{margin-top:4px;font-size:13px}
 .devpanel{padding:16px;margin-bottom:14px}
-.panel{width:100%;max-width:760px;display:block;margin:0 auto}
+.panel{width:100%;max-width:880px;display:block;margin:0 auto}
 .panel .ant{fill:#3a3a3d;stroke:#2a2a2c;stroke-width:1.5}
 .panel .body{fill:#26282e;stroke:#1b1d22;stroke-width:2}
 .panel .well{fill:#1d1f24;stroke:#141519}
@@ -113,8 +113,18 @@ pre{font:12.5px/1.5 var(--f-mono);background:var(--surface);border:1px solid var
 .panel .btn-wps{fill:#444852;stroke:#141519;stroke-width:2}
 .panel .pj-lbl{fill:#d8d6d2;font-size:12px;font-weight:700;text-anchor:middle;letter-spacing:.6px}
 .panel .pj-led{fill:#5b5b60;transition:fill .3s}
-.panel .pj-led.on{fill:#26b560}
-.pinfos{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;max-width:520px;margin:12px auto 0}
+.panel .pj-led.on{fill:#26b560;filter:drop-shadow(0 0 4px rgba(38,181,96,.85))}
+.panel .oled-box{fill:#13161b;stroke:#323742;stroke-width:1.3}
+.panel .oled-line{stroke:#252a35;stroke-width:1}
+.panel .oled-dot-brand{fill:#ff5722;filter:drop-shadow(0 0 4px rgba(255,87,34,.85))}
+.panel .oled-hd{fill:#9aa2b1;font:700 8.5px var(--f-mono);letter-spacing:1px}
+.panel .oled-k{fill:#858d9d;font:700 9.5px var(--f-mono);letter-spacing:.4px}
+.panel .oled-v{fill:#eef1f6;font:700 10px var(--f-mono);text-anchor:end}
+.panel .oled-v.brand{fill:#ff5722}.panel .oled-v.ok{fill:#26b560}.panel .oled-v.warn{fill:#f59e0b}.panel .oled-v.hot{fill:#ef4444}
+.panel .oled-tr{fill:#242934}
+.panel .oled-fl{fill:#ff5722;transition:width .4s ease}
+.panel .oled-fl.ok{fill:#26b560}.panel .oled-fl.warn{fill:#f59e0b}.panel .oled-fl.hot{fill:#ef4444}
+.pinfos{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;max-width:560px;margin:12px auto 0}
 .pinfo{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:12px;text-align:center}
 @media (max-width:560px){.pinfos{grid-template-columns:repeat(2,1fr)}}
 .hbar{display:inline-block;width:72px;height:7px;border-radius:4px;background:var(--sub);vertical-align:middle;margin-right:6px;overflow:hidden}

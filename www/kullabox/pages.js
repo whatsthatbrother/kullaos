@@ -168,20 +168,55 @@ function clearPageTimers() {
 // The device's back panel (drawn after the WR3000): 4 antennas, WAN + LAN1-3 with a light each, WPS, RESET, POWER.
 const PANEL_PORTS = ['wan', 'lan1', 'lan2', 'lan3'];
 function panelSvg() {
-  const jack = (i, name) => { const x = 196 + i * 62; return `<g class="pj" data-port="${name}">
-    <rect x="${x}" y="150" width="54" height="44" rx="4" class="pj-box"/><rect x="${x + 7}" y="157" width="40" height="28" rx="2" class="pj-hole"/>
-    <path d="M${x + 15} 185v5h24v-5" class="pj-hole"/>${[0, 1, 2, 3, 4, 5, 6, 7].map(k => `<rect x="${x + 11 + k * 4.2}" y="159" width="2" height="7" class="pj-pin"/>`).join('')}
-    <circle cx="${x + 27}" cy="140" r="5" class="pj-led"/><text x="${x + 27}" y="214" class="pj-lbl">${name.toUpperCase()}</text></g>`; };
-  const ant = (x, w, tilt) => `<path d="M${x} 118 L${x + tilt} 18 Q${x + tilt + w / 2} 6 ${x + tilt + w} 18 L${x + w} 118 Z" class="ant"/>`;
-  return `<svg viewBox="0 0 760 250" class="panel" role="img" aria-label="Paneli i pasëm">
-    ${ant(60, 22, -6)}${ant(150, 46, 0)}${ant(564, 46, 0)}${ant(678, 22, 6)}
-    <rect x="40" y="112" width="680" height="118" rx="14" class="body"/>
-    <rect x="186" y="128" width="256" height="96" rx="8" class="well"/>
-    ${PANEL_PORTS.map((n, i) => jack(i, n)).join("")}
-    <circle cx="482" cy="172" r="11" class="btn-wps"/><text x="482" y="214" class="pj-lbl">WPS</text>
-    <circle cx="528" cy="172" r="3.5" class="pj-hole"/><text x="528" y="214" class="pj-lbl">RESET</text>
-    <circle cx="582" cy="172" r="14" class="pj-box"/><circle cx="582" cy="172" r="6" class="pj-hole"/><circle cx="582" cy="140" r="5" class="pj-led on"/><text x="582" y="214" class="pj-lbl">POWER</text>
+  const jack = (i, name) => { const x = 254 + i * 62; return `<g class="pj" data-port="${name}">
+    <rect x="${x}" y="146" width="54" height="44" rx="4" class="pj-box"/><rect x="${x + 7}" y="153" width="40" height="28" rx="2" class="pj-hole"/>
+    <path d="M${x + 15} 181v5h24v-5" class="pj-hole"/>${[0, 1, 2, 3, 4, 5, 6, 7].map(k => `<rect x="${x + 11 + k * 4.2}" y="155" width="2" height="7" class="pj-pin"/>`).join('')}
+    <circle cx="${x + 27}" cy="135" r="5" class="pj-led"/><text x="${x + 27}" y="211" class="pj-lbl">${name.toUpperCase()}</text></g>`; };
+  const ant = (x, w, tilt) => `<path d="M${x} 112 L${x + tilt} 16 Q${x + tilt + w / 2} 4 ${x + tilt + w} 16 L${x + w} 112 Z" class="ant"/>`;
+  const rowL = (y, k, id) => `<text x="38" y="${y}" class="oled-k">${k}</text><rect x="78" y="${y - 6}" width="76" height="5.5" rx="2.7" class="oled-tr"/><rect x="78" y="${y - 6}" width="0" height="5.5" rx="2.7" id="${id}_b" class="oled-fl ok"/><text x="222" y="${y}" id="${id}_v" class="oled-v">–</text>`;
+  const rowR = (y, k, id, bar) => `<text x="658" y="${y}" class="oled-k">${k}</text>${bar ? `<rect x="706" y="${y - 6}" width="48" height="5.5" rx="2.7" class="oled-tr"/><rect x="706" y="${y - 6}" width="0" height="5.5" rx="2.7" id="${id}_b" class="oled-fl ok"/>` : ''}<text x="842" y="${y}" id="${id}_v" class="oled-v${id === 'ol_os' ? ' brand' : id === 'ol_mode' ? ' ok' : ''}">–</text>`;
+  return `<svg viewBox="0 0 880 246" class="panel" role="img" aria-label="Paneli i pasëm">
+    ${ant(28, 20, -5)}${ant(116, 42, 0)}${ant(722, 42, 0)}${ant(832, 20, 5)}
+    <rect x="16" y="108" width="848" height="126" rx="14" class="body"/>
+    <rect x="28" y="120" width="204" height="102" rx="8" class="oled-box"/>
+    <circle cx="40" cy="131" r="2.6" class="pj-led on"/><text x="47" y="134" class="oled-hd">THERMAL // CORE</text>
+    <line x1="36" y1="139" x2="224" y2="139" class="oled-line"/>
+    ${rowL(152, 'CPU', 'ol_cpu')}${rowL(168, '2.4G', 'ol_w2')}${rowL(184, '5G', 'ol_w5')}${rowL(200, 'LOAD', 'ol_ld')}${rowL(216, 'RAM', 'ol_rm')}
+    <rect x="244" y="120" width="256" height="102" rx="8" class="well"/>
+    ${PANEL_PORTS.map((n, i) => jack(i, n)).join('')}
+    <circle cx="530" cy="170" r="11" class="btn-wps"/><text x="530" y="211" class="pj-lbl">WPS</text>
+    <circle cx="572" cy="170" r="3.5" class="pj-hole"/><text x="572" y="211" class="pj-lbl">RESET</text>
+    <circle cx="616" cy="170" r="14" class="pj-box"/><circle cx="616" cy="170" r="6" class="pj-hole"/><circle cx="616" cy="135" r="5" class="pj-led on"/><text x="616" y="211" class="pj-lbl">POWER</text>
+    <rect x="648" y="120" width="204" height="102" rx="8" class="oled-box"/>
+    <circle cx="660" cy="131" r="2.6" class="oled-dot-brand"/><text x="667" y="134" class="oled-hd">KULLAOS // LIVE</text>
+    <line x1="656" y1="139" x2="844" y2="139" class="oled-line"/>
+    ${rowR(152, 'OS', 'ol_os')}${rowR(168, 'MODE', 'ol_mode')}${rowR(184, 'UP', 'ol_up')}${rowR(200, 'FLASH', 'ol_st', true)}${rowR(216, 'FLOWS', 'ol_ct')}
   </svg>`;
+}
+function oledPaint(d) {
+  const setBar = (id, valTxt, pct, cls = 'ok') => {
+    const v = document.getElementById(id + '_v'), b = document.getElementById(id + '_b');
+    if (v) { v.textContent = valTxt; if (id !== 'ol_os' && id !== 'ol_mode' && id !== 'ol_up' && id !== 'ol_ct') v.setAttribute('class', 'oled-v ' + cls); }
+    if (b) { b.setAttribute('width', String(Math.max(0, Math.min(1, pct)) * (id === 'ol_st' ? 48 : 76))); b.setAttribute('class', 'oled-fl ' + cls); }
+  };
+  const tCls = t => t == null ? 'ok' : t >= 85 ? 'hot' : t >= 70 ? 'warn' : 'ok';
+  const pCls = p => p >= 85 ? 'hot' : p >= 65 ? 'warn' : 'ok';
+  if ('cpu' in d) setBar('ol_cpu', d.cpu != null ? `${d.cpu.toFixed(0)}°C` : '–', d.cpu != null ? d.cpu / 100 : 0, tCls(d.cpu));
+  if ('w2' in d) setBar('ol_w2', d.w2 != null ? `${d.w2.toFixed(0)}°C` : '–', d.w2 != null ? d.w2 / 100 : 0, tCls(d.w2));
+  if ('w5' in d) setBar('ol_w5', d.w5 != null ? `${d.w5.toFixed(0)}°C` : '–', d.w5 != null ? d.w5 / 100 : 0, tCls(d.w5));
+  if (d.load != null) { const lf = parseFloat(d.load) || 0; setBar('ol_ld', String(d.load), Math.min(1, lf / 2), lf >= 1.5 ? 'hot' : lf >= 0.8 ? 'warn' : 'ok'); }
+  if (d.ramPct != null) setBar('ol_rm', `${d.ramPct}%`, d.ramPct / 100, pCls(d.ramPct));
+  if (d.os) setBar('ol_os', d.os, 0, 'brand');
+  if (d.modeLabel) setBar('ol_mode', d.modeLabel, 0, 'ok');
+  if (d.uptime != null) {
+    const s = +d.uptime || 0, dd = Math.floor(s / 86400), hh = Math.floor(s % 86400 / 3600), mm = Math.floor(s % 3600 / 60);
+    setBar('ol_up', dd > 0 ? `${dd}d ${hh}h ${mm}m` : `${hh}h ${mm}m`, 0);
+  }
+  if (d.stTotal) { const sp = d.stUsed / d.stTotal; setBar('ol_st', `${(d.stUsed / 1024).toFixed(1)}/${(d.stTotal / 1024).toFixed(0)}M`, sp, pCls(sp * 100)); }
+  if (d.ctCount != null) {
+    const hTxt = d.hostsCount != null ? ` · ${d.hostsCount} dev` : (window.__hostsCnt != null ? ` · ${window.__hostsCnt} dev` : '');
+    setBar('ol_ct', `${d.ctCount}${hTxt}`, 0);
+  }
 }
 function panelPaintFromTick(portsObj) {
   const now = Date.now(), vl = window.__portVlans || {};
@@ -231,14 +266,20 @@ async function portsSummary() {
     <div class="row"><button class="btn ghost" data-sub-go="vlan">Ndrysho VLAN-et dhe portat</button></div>`;
 }
 async function pStatus() {
-  const [board, info, ifs] = await Promise.all([K.call('system', 'board'), K.call('system', 'info'), K.call('network.interface', 'dump')]);
+  const [info, ifs, hostsR, about, health, gVlan] = await Promise.all([
+    K.call('system', 'info'), K.call('network.interface', 'dump'),
+    K.plugin('hosts').catch(() => ({})), K.plugin('about').catch(() => ({})),
+    K.plugin('health').catch(() => ({})), vlanGet().catch(() => null)
+  ]);
   const I = n => (ifs.interface || []).find(i => i.interface === n) || {};
   const wan = I('wan'), lan = I('lan');
   const a4 = i => (i['ipv4-address'] || [])[0]; const gw = i => ((i.route || []).find(r => r.target === '0.0.0.0') || {}).nexthop;
-  const up = s => `${Math.floor(s / 86400)} ditë ${Math.floor(s % 86400 / 3600)} orë ${Math.floor(s % 3600 / 60)} min`;
   const mem = info.memory || {}; const used = mem.total ? Math.round(100 * (mem.total - mem.available) / mem.total) : 0;
-  let hosts = {}; try { hosts = (await K.plugin('hosts')).hosts || {}; } catch (e) { /* plugin missing */ }
-  let about = {}; try { about = await K.plugin('about'); } catch (e) { /* plugin missing */ }
+  const hosts = hostsR.hosts || {};
+  window.__hostsCnt = Object.keys(hosts).length;
+  const inV = p => gVlan ? gVlan.vlans.filter(v => v.ports[p.name]).map(v => `${v.vid}${v.ports[p.name] === 't' ? ' tag' : ''}`) : [];
+  if (gVlan) window.__portVlans = Object.fromEntries(PANEL_PORTS.map(n => { const p = gVlan.ports.find(x => x.name === n) || { name: n }; return [n, inV(p).join(' · ')]; }));
+  const initPorts = gVlan ? Object.fromEntries(PANEL_PORTS.map(n => { const p = gVlan.ports.find(x => x.name === n) || { name: n }; return [n, { up: !!p.up, speed: p.speed || '', rxErr: 0, txErr: 0 }]; })) : {};
   const rtTraffic = RT.includes(mode);
   window.__trafficHist = window.__trafficHist || [];
   let prevSample = null;
@@ -249,6 +290,7 @@ async function pStatus() {
     try {
       const tick = await K.plugin('dashboardTick');
       if (tick.ports) panelPaintFromTick(tick.ports);
+      if (tick.sys) oledPaint(tick.sys);
       const src = rtTraffic ? (tick.wan || {}) : ((tick.wifi && (tick.wifi.rx || tick.wifi.tx)) ? tick.wifi : (tick.brlan || {}));
       const rx = +(src.rx || 0), tx = +(src.tx || 0), now = Date.now();
       if (prevSample && now > prevSample.t) {
@@ -270,8 +312,6 @@ async function pStatus() {
       }
     } catch (e) { /* keep */ }
   };
-  setTimeout(runDashTick, 60);
-  window.__dashT = setInterval(runDashTick, 4000);
   const paintTopTalkers = async () => {
     const body = document.querySelector('#talkbody'), rst = document.querySelector('#talkrst');
     if (!body) return;
@@ -289,7 +329,6 @@ async function pStatus() {
       }).join('');
     } catch (e) { body.innerHTML = `<p class="note">${esc(tr('Asnjë hyrje ende.'))}</p>`; }
   };
-  setTimeout(paintTopTalkers, 220);
   const paintUplink = async () => {
     const el = document.querySelector('#upstrip'); if (!el) return;
     try {
@@ -303,8 +342,12 @@ async function pStatus() {
       const rb = document.querySelector('#upref'); if (rb) rb.onclick = paintUplink;
     } catch (e) { el.innerHTML = ''; }
   };
-  setTimeout(paintUplink, 150);
-  return `<h2>Gjendja e sistemit</h2>${await panelHtml()}
+  const modeShort = { router: 'ROUTER', ap: 'AP MODE', ext: 'EXTENDER', wisp: 'WISP', client: 'CLIENT' }[mode] || mode.toUpperCase();
+  const wf = health.wifi || [];
+  const w2t = (wf.find(w => /2\.4/.test(w.band)) || {}).temp ?? null;
+  const w5t = (wf.find(w => /5/.test(w.band)) || {}).temp ?? null;
+  const stH = health.storage || {}, ctH = health.conntrack || {};
+  const html = `<h2>Gjendja e sistemit</h2><div class="card devpanel">${panelSvg()}<div class="pinfos">${PANEL_PORTS.map(n => `<div class="pinfo" data-port="${n}"></div>`).join('')}</div></div>
   <div class="card" style="margin-bottom:14px"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h4>${esc(tr(rtTraffic ? 'Trafiku në kohë reale (WAN)' : 'Trafiku në kohë reale (Wi-Fi)'))}</h4><div class="row" style="gap:12px;font-family:var(--f-mono);font-size:12.5px;font-weight:700"><span id="tdn" style="color:#3b82f6">↓ –</span><span id="tup" style="color:#ff3d00">↑ –</span></div></div>
   <svg id="tspark" viewBox="0 0 600 80" class="spark" preserveAspectRatio="none"><text x="300" y="44" text-anchor="middle" fill="currentColor" opacity="0.45" font-size="12">…</text></svg>
   <div id="upstrip" class="upstrip"><span class="note">${esc(tr('Po kontrollohet…'))}</span></div></div>
@@ -312,11 +355,22 @@ async function pStatus() {
   ${RT.includes(mode) ? `<div class="card"><h4>Interneti (WAN)</h4><dl class="kv"><dt>Gjendja</dt><dd><span class="pill ${wan.up ? 'ok' : 'offp'}">${wan.up ? 'Lidhur' : 'Pa lidhje'}</span></dd>
     <dt>Lloji</dt><dd>${esc(wan.proto || '–')}</dd><dt>IP</dt><dd>${a4(wan) ? `${a4(wan).address}/${a4(wan).mask}` : '–'}</dd><dt>Gateway</dt><dd>${esc(gw(wan) || '–')}</dd>
     <dt>DNS</dt><dd>${esc((wan['dns-server'] || []).join(', ') || '–')}</dd></dl></div>` : ''}
-  <div class="card"><h4>LAN</h4><dl class="kv"><dt>IP</dt><dd>${a4(lan) ? `${a4(lan).address}/${a4(lan).mask}` : '–'}</dd><dt>Pajisje të njohura</dt><dd>${Object.keys(hosts).length}</dd></dl></div>
-  <div class="card"><h4>Sistemi dhe shëndeti</h4><dl class="kv"><dt>Mënyra</dt><dd>${MODES[mode]}</dd><dt>Modeli</dt><dd>${esc(board.model || '')}</dd><dt>Softueri</dt><dd>${esc(about.version || 'KullaOS')}</dd>
-   <dt>Ndezur prej</dt><dd>${up(info.uptime || 0)}</dd><dt>Ngarkesa</dt><dd>${((info.load || [0])[0] / 65536).toFixed(2)}</dd>
-    ${await healthRows(used, Math.round((mem.total || 0) / 1048576))}</dl></div></div>
+  <div class="card"><h4>LAN</h4><dl class="kv"><dt>IP</dt><dd>${a4(lan) ? `${a4(lan).address}/${a4(lan).mask}` : '–'}</dd><dt>Pajisje të njohura</dt><dd>${window.__hostsCnt}</dd></dl></div></div>
   ${await statusMore()}`;
+  return { html, bind: () => {
+    if (gVlan) panelPaintFromTick(initPorts);
+    oledPaint({
+      cpu: health.cpu ?? null, w2: w2t, w5: w5t,
+      load: ((info.load || [0])[0] / 65536).toFixed(2), ramPct: used,
+      os: about.version || 'KullaOS', modeLabel: modeShort, uptime: info.uptime || 0,
+      stUsed: stH.used || 0, stTotal: stH.total || 0,
+      ctCount: ctH.count ?? 0, hostsCount: window.__hostsCnt
+    });
+    runDashTick();
+    paintUplink();
+    paintTopTalkers();
+    window.__dashT = setInterval(runDashTick, 4000);
+  } };
 }
 async function pForm(key, fields, opts = {}) {
   const f = await uciForm(fields, opts);
@@ -801,7 +855,7 @@ async function pFirmware() {
 const WIP = key => ({ html: `<h2>${TITLE[key] || key}</h2><div class="card"><span class="pill offp wip">Lidhet në hapin tjetër</span><p class="note">Kjo faqe s'është lidhur ende me sistemin.</p></div>` });
 
 async function pageFor(p, s) {
-  if (p === 'gjendja') return { html: await pStatus() };
+  if (p === 'gjendja') return pStatus();
   if (p === 'shpejt') return pMode();
   if (p === 'diagnostike') return s ? pDiag(s) : { html: `<h2>Mjetet e diagnostikës</h2>${tiles(DIAG.map(d => [...d, ALL]))}` };
   if (!s) return { html: p === 'cilesimet' ? `<h2>Cilësimet e përgjithshme</h2>${tiles(GEN)}` : `<h2>Cilësimet e avancuara</h2>${Object.entries(ADV).map(([g, l]) => `<h3>${g}</h3>${tiles(l)}`).join('')}` };

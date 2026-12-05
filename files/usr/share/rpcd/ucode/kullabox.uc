@@ -453,7 +453,9 @@ const methods = {
 			const ports = {};
 			for (let p in ['wan', 'lan1', 'lan2', 'lan3']) {
 				const base = `/sys/class/net/${p}`;
-				const up = trim(readfile(`${base}/operstate`) || '') == 'up';
+				const car = trim(readfile(`${base}/carrier`) || '');
+				const ops = trim(readfile(`${base}/operstate`) || '');
+				const up = car == '1' || ops == 'up';
 				const sp = num(`${base}/speed`);
 				ports[p] = {
 					up: up,
@@ -596,14 +598,16 @@ const methods = {
 			return { result: true };
 		}
 	},
-	// Single-call Dashboard telemetry (Ethernet ports + live WAN/Wi-Fi/LAN traffic, zero shell forks)
+	// Single-call Dashboard telemetry (Ethernet ports + live WAN/Wi-Fi/LAN traffic + core thermal/load/RAM)
 	dashboardTick: {
 		call: function() {
 			const num = p => { const v = trim(readfile(p) || ''); return v != '' ? +v : 0; };
 			const ports = {};
 			for (let p in ['wan', 'lan1', 'lan2', 'lan3']) {
 				const base = `/sys/class/net/${p}`;
-				const up = trim(readfile(`${base}/operstate`) || '') == 'up';
+				const car = trim(readfile(`${base}/carrier`) || '');
+				const ops = trim(readfile(`${base}/operstate`) || '');
+				const up = car == '1' || ops == 'up';
 				const sp = num(`${base}/speed`);
 				ports[p] = { up: up, speed: sp > 0 ? `${sp} Mbps` : '', rx: num(`${base}/statistics/rx_bytes`), tx: num(`${base}/statistics/tx_bytes`), rxErr: num(`${base}/statistics/rx_errors`), txErr: num(`${base}/statistics/tx_errors`) };
 			}
@@ -613,11 +617,33 @@ const methods = {
 				wRx += num(`/sys/class/net/${d}/statistics/tx_bytes`);
 				wTx += num(`/sys/class/net/${d}/statistics/rx_bytes`);
 			}
+			let cpu = null;
+			for (let tz in ['0', '1', '2', '3']) {
+				const t = trim(readfile(`/sys/class/thermal/thermal_zone${tz}/temp`) || '');
+				if (t != '' && (cpu == null || (+t) / 1000 > cpu)) cpu = (+t) / 1000;
+			}
+			const wifiT = phy => {
+				const f = trim(sh(`ls /sys/class/ieee80211/${phy}/hwmon*/temp1_input 2>/dev/null | head -1`).output);
+				const v = f ? trim(readfile(f) || '') : '';
+				return v != '' ? (+v) / 1000 : null;
+			};
+			const la = split(trim(readfile('/proc/loadavg') || '0.00'), /\s+/)[0] || '0.00';
+			const upS = int(+(split(trim(readfile('/proc/uptime') || '0 0'), /\s+/)[0]) || 0);
+			const mi = readfile('/proc/meminfo') || '';
+			const mt = +(match(mi, /MemTotal:\s*(\d+)/) || [])[1] || 0;
+			const ma = +(match(mi, /MemAvailable:\s*(\d+)/) || [])[1] || 0;
+			const ramPct = mt > 0 ? int(((mt - ma) * 100 / mt) + 0.5) : 0;
 			return {
 				ports: ports,
 				wan: { rx: num('/sys/class/net/wan/statistics/rx_bytes'), tx: num('/sys/class/net/wan/statistics/tx_bytes') },
 				brlan: { rx: num('/sys/class/net/br-lan/statistics/rx_bytes'), tx: num('/sys/class/net/br-lan/statistics/tx_bytes') },
-				wifi: { rx: wRx, tx: wTx }
+				wifi: { rx: wRx, tx: wTx },
+				sys: {
+					cpu: cpu, w2: wifiT('phy0'), w5: wifiT('phy1'),
+					load: la, uptime: upS, ramPct: ramPct,
+					ctCount: num('/proc/sys/net/netfilter/nf_conntrack_count'),
+					ctMax: num('/proc/sys/net/netfilter/nf_conntrack_max')
+				}
 			};
 		}
 	},
