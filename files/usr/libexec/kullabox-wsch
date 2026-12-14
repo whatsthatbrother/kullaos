@@ -1,0 +1,86 @@
+#!/bin/sh
+# KullaOS Wi-Fi Schedule enforcer: checks router local time and keeps Wi-Fi in its scheduled ON/OFF state.
+# Safe in BusyBox ash (strips leading zeros before arithmetic) and works across reboots / reloads.
+LOG=/tmp/kullabox-wsch.log
+STATEF=/tmp/kb-wsch-state
+
+log_ev() {
+	echo "$(date '+%Y-%m-%d %H:%M') $1" >> "$LOG"
+	tail -n 30 "$LOG" > "${LOG}.tmp" 2>/dev/null && mv "${LOG}.tmp" "$LOG"
+}
+
+to_min() {
+	h="${1%%:*}"; m="${1##*:}"
+	h="${h#0}"; m="${m#0}"
+	[ -n "$h" ] || h=0
+	[ -n "$m" ] || m=0
+	echo $((h * 60 + m))
+}
+
+has_day() {
+	# DAYS in UCI holds space-separated mon..sun; DOW is 0=sun..6=sat
+	case "$1" in
+		0) name="sun" ;; 1) name="mon" ;; 2) name="tue" ;;
+		3) name="wed" ;; 4) name="thu" ;; 5) name="fri" ;; 6) name="sat" ;;
+		*) return 1 ;;
+	esac
+	case " $DAYS " in
+		*" $name "*) return 0 ;;
+		*) return 1 ;;
+	esac
+}
+
+EN=$(uci -q get kullabox.wsch.enabled)
+if [ "$EN" != "1" ]; then
+	if [ -f "$STATEF" ] && [ "$(cat "$STATEF" 2>/dev/null)" = "off" ]; then
+		/sbin/wifi up >/dev/null 2>&1
+		log_ev "schedule disabled -> wifi ON"
+	fi
+	rm -f "$STATEF"
+	exit 0
+fi
+
+OFF_S=$(uci -q get kullabox.wsch.off)
+ON_S=$(uci -q get kullabox.wsch.on)
+DAYS=$(uci -q get kullabox.wsch.days)
+[ -n "$OFF_S" ] || OFF_S="00:00"
+[ -n "$ON_S" ] || ON_S="06:00"
+[ -n "$DAYS" ] || DAYS="mon tue wed thu fri sat sun"
+
+OFF_M=$(to_min "$OFF_S")
+ON_M=$(to_min "$ON_S")
+NOW_M=$(to_min "$(date '+%H:%M')")
+DOW=$(date '+%w')
+YEST=$(((DOW + 6) % 7))
+
+IN_OFF=0
+if [ "$OFF_M" -eq "$ON_M" ]; then
+	IN_OFF=0
+elif [ "$OFF_M" -lt "$ON_M" ]; then
+	# Same-day window (e.g. 00:00 -> 06:00 or 14:00 -> 18:00)
+	if has_day "$DOW" && [ "$NOW_M" -ge "$OFF_M" ] && [ "$NOW_M" -lt "$ON_M" ]; then
+		IN_OFF=1
+	fi
+else
+	# Overnight window crossing midnight (e.g. 23:00 -> 07:00)
+	if has_day "$DOW" && [ "$NOW_M" -ge "$OFF_M" ]; then
+		IN_OFF=1
+	elif has_day "$YEST" && [ "$NOW_M" -lt "$ON_M" ]; then
+		IN_OFF=1
+	fi
+fi
+
+CUR=$(cat "$STATEF" 2>/dev/null)
+if [ "$IN_OFF" -eq 1 ]; then
+	if /sbin/wifi isup >/dev/null 2>&1 || [ "$CUR" != "off" ]; then
+		/sbin/wifi down >/dev/null 2>&1
+		echo "off" > "$STATEF"
+		log_ev "wifi OFF ($OFF_S-$ON_S)"
+	fi
+else
+	if [ "$CUR" = "off" ]; then
+		/sbin/wifi up >/dev/null 2>&1
+		echo "on" > "$STATEF"
+		log_ev "wifi ON ($OFF_S-$ON_S)"
+	fi
+fi

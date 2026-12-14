@@ -65,15 +65,38 @@ const FEAT = {
   },
   // ---------------- Wi-Fi schedule ----------------
   async wsch() {
-    const j = (await K.plugin('cronGet')).jobs || {}; const kb = await kbSection('wsch') || {};
-    return { html: `<h2>Orari i Wi-Fi</h2><div class="card">${form([field('Ndezur', cb('we', kb.enabled === '1')), field('Fik Wi-Fi në', inp('wf', kb.off || '00:00')), field('Ndize në', inp('wo', kb.on || '06:00')), field('Ditët', days('wd', asList(kb.days).length ? asList(kb.days) : DAYS.map(d => d[0])))])}
-      <p class="note">${Object.keys(j).includes('wsch') ? 'Orari është aktiv.' : 'Orari s\'është aktiv.'}</p></div>`,
-      bind: () => { $('#save').onclick = () => run(async () => {
-        const f = $('#wf').value.trim(), o = $('#wo').value.trim(), ds = daysOf('wd'); if (hhmm(f) || hhmm(o)) throw new Error('Ora duhet HH:MM'); if (!ds.length) throw new Error('Zgjidh ditët');
-        const on = $('#we').checked; await kbSet('wsch', { enabled: on ? '1' : '0', off: f, on: o, days: ds }); await K.apply();
-        const [fh, fm] = f.split(':').map(Number), [oh, om] = o.split(':').map(Number), dw = dowList(ds);
-        const r = await K.plugin('cronSet', { name: 'wsch', lines: on ? [`${fm} ${fh} * * ${dw} wifi down`, `${om} ${oh} * * * wifi up`] : [] }); if (!r.result) throw new Error(r.error);
-      }, 'Orari i Wi-Fi u ruajt'); } };
+    const [jR, kbR, stR] = await Promise.all([K.plugin('cronGet'), kbSection('wsch'), K.plugin('wschStatus').catch(() => ({}))]);
+    const j = jR.jobs || {}, kb = kbR || {}, st = stR || {};
+    const drift = st.routerEpoch ? Math.abs(Math.floor(Date.now() / 1000) - st.routerEpoch) > 120 : false;
+    return { html: `<h2>Orari i Wi-Fi</h2><div class="card">
+      <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--line)">
+        <span class="pill ${drift ? 'warnp' : 'ok'}">${esc(tr('Ora e ruterit'))}: ${esc(st.routerTime || '–')}</span>
+        <span class="pill ${st.wifiUp === false ? 'warnp' : 'ok'}">Wi-Fi: ${st.wifiUp === false ? esc(tr('Fikur')) : esc(tr('Ndezur'))}</span>
+        <span class="pill ${st.cronRunning ? 'ok' : 'offp'}">${esc(tr('Planifikuesi (cron)'))}: ${st.cronRunning ? esc(tr('Aktiv')) : esc(tr('Fikur'))}</span>
+        ${drift ? `<button class="btn ghost sm" type="button" id="wsync">${esc(tr('Sinkronizo me këtë kompjuter'))}</button>` : ''}
+      </div>
+      ${form([field('Ndezur', cb('we', kb.enabled === '1')), field('Fik Wi-Fi në', inp('wf', kb.off || '00:00')), field('Ndize në', inp('wo', kb.on || '06:00')), field('Ditët', days('wd', asList(kb.days).length ? asList(kb.days) : DAYS.map(d => d[0])))])}
+      <p class="note">${Object.keys(j).includes('wsch') ? tr('Orari është aktiv.') : tr("Orari s'është aktiv.")} ${esc(tr('Zbatohet menjëherë (brenda 2 sekondave) nëse jeni brenda orarit të fikjes.'))}</p>
+      ${st.log ? `<h4 style="margin-top:16px">${esc(tr('Regjistri i orarit'))}</h4><pre id="wschlog">${esc(st.log.trim().split('\n').slice(-10).join('\n'))}</pre>` : ''}</div>`,
+      bind: () => {
+        const sb = $('#wsync');
+        if (sb) sb.onclick = () => run(async () => {
+          const d = new Date(), p = n => String(n).padStart(2, '0');
+          const r = await K.plugin('setTime', { time: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}` });
+          if (!r.result) throw new Error("Ora s'u vendos");
+        }, 'Ora u vendos');
+        $('#save').onclick = () => run(async () => {
+          const f = $('#wf').value.trim(), o = $('#wo').value.trim(), ds = daysOf('wd');
+          if (hhmm(f) || hhmm(o)) throw new Error('Ora duhet HH:MM');
+          if (!ds.length) throw new Error('Zgjidh ditët');
+          const on = $('#we').checked;
+          await kbSet('wsch', { enabled: on ? '1' : '0', off: f, on: o, days: ds });
+          await K.apply();
+          const r = await K.plugin('cronSet', { name: 'wsch', lines: on ? ['* * * * * /usr/libexec/kullabox-wsch'] : [] });
+          if (!r.result) throw new Error(r.error);
+          await K.plugin('wschApply').catch(() => {});
+        }, 'Orari i Wi-Fi u ruajt');
+      } };
   },
   // ---------------- Timed reboot ----------------
   async treboot() {
@@ -82,7 +105,7 @@ const FEAT = {
       bind: () => { $('#save').onclick = () => run(async () => {
         const t = $('#rt').value.trim(), ds = daysOf('rd'); if (hhmm(t)) throw new Error('Ora duhet HH:MM'); if (!ds.length) throw new Error('Zgjidh ditët');
         const on = $('#re').checked; await kbSet('treboot', { enabled: on ? '1' : '0', time: t, days: ds }); await K.apply();
-        const [h, m] = t.split(':').map(Number); const r = await K.plugin('cronSet', { name: 'treboot', lines: on ? [`${m} ${h} * * ${dowList(ds)} reboot`] : [] }); if (!r.result) throw new Error(r.error);
+        const [h, m] = t.split(':').map(Number); const r = await K.plugin('cronSet', { name: 'treboot', lines: on ? [`${m} ${h} * * ${dowList(ds)} /sbin/reboot`] : [] }); if (!r.result) throw new Error(r.error);
       }, 'Rinisja me orar u ruajt'); } };
   },
   // ---------------- Online detection + AP/Router Uplink Watchdog ----------------
@@ -250,7 +273,7 @@ const FEAT = {
           const m = $('#wm').value.trim().toLowerCase(), t = $('#wt').value.trim(), ds = daysOf('wd');
           if (!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(m)) throw new Error('MAC e pavlefshme'); if (t && hhmm(t)) throw new Error('Ora duhet HH:MM');
           const n = `kbwol${Date.now().toString(36)}`; await K.add('etherwake', 'target', { name: $('#wn').value.trim() || m, mac: m, enabled: '1' }, n); await K.apply();
-          if (t) { const [h, mi] = t.split(':').map(Number); const r = await K.plugin('cronSet', { name: 'wol_' + n, lines: [`${mi} ${h} * * ${dowList(ds.length ? ds : DAYS.map(d => d[0]))} etherwake -b -i br-lan ${m}`] }); if (!r.result) throw new Error(r.error); }
+          if (t) { const [h, mi] = t.split(':').map(Number); const r = await K.plugin('cronSet', { name: 'wol_' + n, lines: [`${mi} ${h} * * ${dowList(ds.length ? ds : DAYS.map(d => d[0]))} /usr/bin/etherwake -b -i br-lan ${m}`] }); if (!r.result) throw new Error(r.error); }
         }, 'Pajisja u shtua');
       } };
   },
@@ -314,15 +337,22 @@ const FEAT = {
   },
   // ---------------- System time (zone, NTP, by hand) ----------------
   async time() {
-    const sys = await K.get('system'); const s = byType(sys, 'system')[0] || {}; const ntp = sys.ntp || {};
+    const [sys, st] = await Promise.all([K.get('system'), K.plugin('wschStatus').catch(() => ({}))]);
+    const s = byType(sys, 'system')[0] || {}; const ntp = sys.ntp || {};
     const zones = [['Europe/Belgrade', 'Europe/Belgrade (UTC+1)', 'CET-1CEST,M3.5.0,M10.5.0/3'], ['Europe/Tirane', 'Europe/Tirane (UTC+1)', 'CET-1CEST,M3.5.0,M10.5.0/3'], ['Europe/Berlin', 'Europe/Berlin (UTC+1)', 'CET-1CEST,M3.5.0,M10.5.0/3'], ['Europe/London', 'Europe/London', 'GMT0BST,M3.5.0/1,M10.5.0'], ['America/New_York', 'America/New_York (UTC-5)', 'EST5EDT,M3.2.0,M11.1.0'], ['UTC', 'UTC', 'UTC']];
-    return { html: `<h2>Ora e sistemit</h2><div class="card">${form([field('Ora tani', `<b>${new Date().toLocaleString(getLang() === 'en' ? 'en-GB' : 'sq')}</b> <span class="note">(e këtij kompjuteri)</span>`), field('Zona kohore', sel('tz', zones.map(z => [z[0], z[1]]), s.zonename || 'UTC')), field('Ora nga interneti (NTP)', cb('tn', ntp.enabled !== '0')), field('Vendose me dorë', inp('tm', '', 'YYYY-MM-DD HH:MM'), 'Vetëm kur s\'ka internet; bosh = mos e ndrysho.')])}
+    return { html: `<h2>Ora e sistemit</h2><div class="card">${form([
+      field('Ora e ruterit', `<b>${esc(st.routerTime || '–')}</b>`),
+      field('Ora tani', `<b>${new Date().toLocaleString(getLang() === 'en' ? 'en-GB' : 'sq')}</b> <span class="note">(e këtij kompjuteri)</span>`),
+      field('Zona kohore', sel('tz', zones.map(z => [z[0], z[1]]), s.zonename || 'Europe/Belgrade')),
+      field('Ora nga interneti (NTP)', cb('tn', ntp.enabled !== '0')),
+      field('Vendose me dorë', inp('tm', '', 'YYYY-MM-DD HH:MM'), 'Vetëm kur s\'ka internet; bosh = mos e ndrysho.')])}
       <div class="row" style="margin-top:12px"><button class="btn ghost" id="tsync">Merr orën nga ky kompjuter</button></div></div>`,
       bind: () => {
         $('#save').onclick = () => run(async () => {
           const z = zones.find(x => x[0] === $('#tz').value) || ['UTC', 'UTC', 'UTC']; await K.set('system', s['.name'], { zonename: z[0], timezone: z[2] }); await K.set('system', 'ntp', { enabled: $('#tn').checked ? '1' : '0' });
           const m = $('#tm').value.trim(); if (m) { const r = await K.plugin('setTime', { time: m }); if (!r.result) throw new Error('Ora duhet YYYY-MM-DD HH:MM'); }
           await K.apply();
+          await K.plugin('cronRestart').catch(() => {});
         }, 'Ora u ruajt');
         $('#tsync').onclick = () => run(async () => { const d = new Date(), p = n => String(n).padStart(2, '0'); const r = await K.plugin('setTime', { time: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}` }); if (!r.result) throw new Error('Ora s\'u vendos'); }, 'Ora u vendos');
       } };

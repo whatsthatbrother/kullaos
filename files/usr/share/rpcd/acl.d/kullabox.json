@@ -50,6 +50,7 @@
 					"wgStatus",
 					"wifiEvents",
 					"wifiSurvey",
+					"wschStatus",
 					"zerotier"
 				],
 				"hostapd.*": [
@@ -98,6 +99,7 @@
 					"exec"
 				],
 				"kullabox": [
+					"cronRestart",
 					"cronSet",
 					"dohApply",
 					"hwAccelSet",
@@ -115,7 +117,8 @@
 					"steerClient",
 					"topTalkersReset",
 					"upgrade", "updateCheck", "updateDiag", "changelog", "health", "seenDiag", "forget", "term", "updateDownload",
-					"wps"
+					"wps",
+					"wschApply"
 				],
 				"hostapd.*": [
 					"del_client"

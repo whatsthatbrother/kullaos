@@ -6,6 +6,19 @@ cat > /www/kullabox/index.html <<'HTML'
 HTML
 # the device's name and login banner say KullaBox
 [ "$(uci -q get system.@system[0].hostname)" = "OpenWrt" ] && { uci set system.@system[0].hostname=Kulla; uci commit system; }
+TZ_CUR=$(uci -q get system.@system[0].zonename)
+if [ -z "$TZ_CUR" ] || [ "$TZ_CUR" = "UTC" ]; then
+  uci -q set system.@system[0].zonename='Europe/Belgrade'
+  uci -q set system.@system[0].timezone='CET-1CEST,M3.5.0,M10.5.0/3'
+  uci commit system
+  /etc/init.d/system reload 2>/dev/null
+fi
+# Migrate legacy edge-only Wi-Fi schedule cron entries to state-enforcing runner
+if [ "$(uci -q get kullabox.wsch.enabled)" = "1" ] && [ -f /etc/crontabs/root ]; then
+  sed -i '/ #kb:wsch$/d' /etc/crontabs/root
+  echo "* * * * * /usr/libexec/kullabox-wsch #kb:wsch" >> /etc/crontabs/root
+  /etc/init.d/cron enable 2>/dev/null; /etc/init.d/cron restart 2>/dev/null
+fi
 printf '
   KullaOS - %s
 

@@ -207,11 +207,18 @@ const methods = {
 			const keep = filter(split(readfile('/etc/crontabs/root') || '', '\n'), l => l != '' && !match(l, regexp(' #kb:' + name + '$')));
 			for (let l in (req.args.lines || [])) {
 				// only "m h dom mon dow command" with the commands KullaBox uses
-				if (!match(l, /^[0-9*\/,-]+ [0-9*\/,-]+ \* \* [0-9*,-]+ (wifi (up|down)|reboot|\/usr\/libexec\/kullabox-(online|autoch|watchdog)|etherwake -b -i br-lan [0-9a-f:]{17})$/)) return { result: false, error: 'bad line: ' + l };
+				if (!match(l, /^[0-9*\/,-]+ [0-9*\/,-]+ \* \* [0-9*,-]+ ((\/sbin\/)?wifi (up|down)|(\/sbin\/)?reboot|\/usr\/libexec\/kullabox-(online|autoch|watchdog|wsch)|(\/usr\/bin\/)?etherwake -b -i br-lan [0-9a-f:]{17})$/)) return { result: false, error: 'bad line: ' + l };
 				push(keep, l + ' #kb:' + name);
 			}
+			sh('mkdir -p /etc/crontabs');
 			writefile('/etc/crontabs/root', join('\n', keep) + '\n');
 			sh('/etc/init.d/cron enable; /etc/init.d/cron restart');
+			return { result: true };
+		}
+	},
+	cronRestart: {
+		call: function() {
+			sh('/etc/init.d/system reload >/dev/null 2>&1; /etc/init.d/cron restart >/dev/null 2>&1');
 			return { result: true };
 		}
 	},
@@ -302,7 +309,27 @@ const methods = {
 		args: { time: '' },
 		call: function(req) {
 			if (!match(req.args.time, /^\d{4}-\d\d-\d\d \d\d:\d\d(:\d\d)?$/)) return { result: false };
-			return { result: sh(`date -s ${q(req.args.time)} >/dev/null 2>&1`).code == 0 };
+			const ok = sh(`date -s ${q(req.args.time)} >/dev/null 2>&1`).code == 0;
+			if (ok) sh('/etc/init.d/cron restart >/dev/null 2>&1');
+			return { result: ok };
+		}
+	},
+	wschStatus: {
+		call: function() {
+			return {
+				routerTime: trim(sh("date '+%Y-%m-%d %H:%M:%S %Z'").output),
+				routerEpoch: +(trim(sh('date +%s').output)) || 0,
+				cronRunning: sh('pgrep -x crond >/dev/null 2>&1').code == 0,
+				wifiUp: sh('/sbin/wifi isup >/dev/null 2>&1').code == 0,
+				state: trim(readfile('/tmp/kb-wsch-state') || ''),
+				log: readfile('/tmp/kullabox-wsch.log') || ''
+			};
+		}
+	},
+	wschApply: {
+		call: function() {
+			sh('(sleep 2; /usr/libexec/kullabox-wsch) >/dev/null 2>&1 &');
+			return { result: true };
 		}
 	},
 	// WPS push button on every access point that has it switched on

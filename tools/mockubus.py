@@ -188,7 +188,7 @@ def call(sid, obj, method, p):
         return [0, {"AA:BB:CC:00:00:01": {"ipaddrs": ["192.168.1.100"], "name": "device-1"}, "AA:BB:CC:00:00:02": {"ipaddrs": ["192.168.1.101"]}}]
     if obj == "kullabox":
         if method == "about":
-            return [0, {"version": "KullaOS 2.3", "base": "25.12.6"}]
+            return [0, {"version": "KullaOS 2.4", "base": "25.12.6"}]
         if method == "hosts":
             return [0, {"hosts": {"aa:bb:cc:00:00:01": {"ip": "192.168.1.100", "name": "device-1"}, "aa:bb:cc:00:00:02": {"ip": "192.168.1.101", "name": ""}}}]
         if method == "setPassword":
@@ -207,9 +207,9 @@ def call(sid, obj, method, p):
         if method == "health":
             return [0, {"cpu": 52.3, "wifi": [{"band": "2.4 GHz", "temp": 47.0}, {"band": "5 GHz", "temp": 58.0}], "storage": {"total": 81920, "used": 2310}, "conntrack": {"count": 214, "max": 15360}}]
         if method == "changelog":
-            return [0, {"releases": [{"name": "KullaOS 2.3", "date": "2026-12-05", "notes": "KullaOS 2.3 — All-new console-styled router firmware and Web UI for Cudy WR3000 v1 with Fixed Back Panel Carrier LEDs, Dual Live Chassis OLED Displays, Command Palette (Ctrl+K), MediaTek WED Offload, Wi-Fi 6 & Band Steering, and AP Watchdog."}]}]
+            return [0, {"releases": [{"name": "KullaOS 2.4", "date": "2026-12-14", "notes": "KullaOS 2.4 — Reliable state-enforcing Wi-Fi Schedule, CET/CEST default timezone, live router clock diagnostics, and Dual Chassis OLED HUD."}]}]
         if method == "updateCheck":
-            return [0, {"current": "KullaOS 2.3", "latest": "KullaOS 2.3", "notes": "All systems nominal"}]
+            return [0, {"current": "KullaOS 2.4", "latest": "KullaOS 2.4", "notes": "All systems nominal"}]
         if method == "updateDiag":
             return [0, {"api.github.com": "ok", "example.com": "ok", "http 1.1.1.1": "ok"}]
         if method == "updateDownload":
@@ -310,6 +310,10 @@ def call(sid, obj, method, p):
             return [0, {"result": True}]
         if method == "watchdogLog":
             return [0, {"log": "2026-12-05 01:30 recovered: 192.168.88.1 reachable"}]
+        if method == "wschStatus":
+            return [0, {"routerTime": time.strftime("%Y-%m-%d %H:%M:%S CET"), "routerEpoch": int(time.time()), "cronRunning": True, "wifiUp": True, "state": "on", "log": "2026-12-14 06:00 wifi ON (00:00-06:00)"}]
+        if method in ("wschApply", "cronRestart"):
+            return [0, {"result": True}]
     if obj == "file" and method == "exec":
         cmd = p.get("command"); a = p.get("params", [])
         out = {"/bin/ping": "PING %s: 56 data bytes\n64 bytes from %s: seq=0 ttl=117 time=8.1 ms\n\n--- ping statistics ---\n4 packets transmitted, 4 packets received, 0%% packet loss" % tuple((a[-1:] or ["?"]) * 2),
