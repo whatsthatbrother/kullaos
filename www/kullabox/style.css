@@ -226,4 +226,9 @@ details.wadv summary{cursor:pointer;font-size:11.5px;font-weight:700;letter-spac
 .talk-bar{flex:1;height:6px;background:var(--sub);border-radius:4px;overflow:hidden;min-width:60px}
 .talk-bar i{display:block;height:100%;background:var(--brand);border-radius:4px}
 @media (max-width:640px){.top .in{flex-wrap:wrap;gap:8px;padding:8px 12px}.top .row{width:100%;justify-content:flex-end;flex-wrap:wrap}#modename{margin-right:auto}.tabs .in{padding:4px 8px}.tab{padding:7px 10px;font-size:11.5px}main.wrap{padding:14px 12px 24px}.card{padding:14px}.clcard{padding:4px}.ctable th,.ctable td{padding:7px 6px;font-size:11.5px}}
+.top-prog{position:fixed;top:0;left:0;right:0;height:2.5px;z-index:30;pointer-events:none;overflow:hidden;background:var(--brand-soft)}
+.top-prog::after{content:"";position:absolute;top:0;bottom:0;width:36%;background:var(--brand);animation:topprog 1s ease-in-out infinite}
+@keyframes topprog{0%{left:-36%}100%{left:100%}}
+#main{transition:opacity .15s ease}
+#main.loading{opacity:.52;pointer-events:none}
 body.boot{visibility:visible}

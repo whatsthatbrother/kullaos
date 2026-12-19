@@ -3,6 +3,7 @@
 const MODES = { router: 'Ruter Wi-Fi', ap: 'Pikë hyrjeje (AP)', ext: 'Zgjerues', wisp: 'WISP', client: 'Klient' };
 const RT = ['router', 'wisp'], ALL = Object.keys(MODES);
 let mode = 'router', page = 'gjendja', sub = null;
+let renderSeq = 0, pendingScrollTop = false;
 const $ = s => document.querySelector(s);
 function toast(t) { const e = $('#toast'); e.textContent = t; e.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => e.hidden = true, 2800); }
 const ICON = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${(window.ICONS || {})[k] || '<circle cx="12" cy="12" r="8"/>'}</svg>`;
@@ -135,20 +136,30 @@ const tabsFor = () => [['gjendja', 'Gjendja e sistemit'], ['shpejt', 'Konfigurim
 const tiles = list => `<div class="icons">${list.map(([k, l, ic, ms, nw, no]) => { const off = !(ms || ALL).includes(mode); return `<button class="tile${nw ? ' new' : ''}${no || off ? ' no' : ''}" ${off ? `data-needmode="${(ms || ALL).includes('router') ? 'router' : ms[0]}" title="Vetëm në mënyrën ${MODES[(ms || ALL).includes('router') ? 'router' : ms[0]]}"` : `data-sub="${k}"`}><span class="ic">${ICON(ic)}</span>${l}</button>`; }).join('')}</div>`;
 // back to the menu the page came from (a group such as Wi-Fi or VPN, or the tab)
 const back = (p, g) => `<button class="back" data-back="${p}"${g ? ` data-backsub="${g}"` : ''}>← Kthehu</button>`;
-function go(p, s) { page = p; sub = s || null; render(); window.scrollTo(0, 0); }
+function go(p, s) { page = p; sub = s || null; pendingScrollTop = true; render(); }
 
 /* ---------------- pages ---------------- */
 // Wi-Fi, IPv6, VPN and DHCP cards of the status page (as Cudy's System Status)
-async function statusMore() {
-  const [wl, net, ifs] = await Promise.all([K.get('wireless'), K.get('network'), K.call('network.interface', 'dump').catch(() => ({}))]);
-  let devs = []; try { devs = (await K.call('iwinfo', 'devices')).devices || []; } catch (e) { /* no iwinfo */ }
-  const clients = {}; for (const d of devs) { try { clients[d] = ((await K.call('iwinfo', 'assoclist', { device: d })).results || []).length; } catch (e) { clients[d] = 0; } }
-  const band = r => devs.filter(d => d.startsWith(r === 'radio0' ? 'phy0' : 'phy1')).reduce((a, d) => a + clients[d], 0);
+async function statusMore(ifsPre, hostsPre, wlPre, netPre, iwDevsPre) {
+  const [wl, net, ifs, iwDevsR, hostsR] = await Promise.all([
+    wlPre ? Promise.resolve(wlPre) : K.get('wireless'),
+    netPre ? Promise.resolve(netPre) : K.get('network'),
+    ifsPre ? Promise.resolve(ifsPre) : K.call('network.interface', 'dump').catch(() => ({})),
+    iwDevsPre ? Promise.resolve(iwDevsPre) : K.call('iwinfo', 'devices').catch(() => ({})),
+    hostsPre ? Promise.resolve({ hosts: hostsPre }) : K.plugin('hosts').catch(() => ({}))
+  ]);
+  const devs = (iwDevsR && iwDevsR.devices) || [];
+  const entries = await Promise.all(devs.map(async d => {
+    try { return [d, ((await K.call('iwinfo', 'assoclist', { device: d })).results || []).length]; }
+    catch (e) { return [d, 0]; }
+  }));
+  const clients = Object.fromEntries(entries);
+  const band = r => devs.filter(d => d.startsWith(r === 'radio0' ? 'phy0' : 'phy1')).reduce((a, d) => a + (clients[d] || 0), 0);
   const w = s => wl[s] || {}, on = s => wl[s] && w(s).disabled !== '1' && (wl[w(s).device] || {}).disabled !== '1';
   const wan6 = (ifs.interface || []).find(i => i.interface === 'wan6') || {};
   const a6 = [...(wan6['ipv6-address'] || []), ...(wan6['ipv6-prefix-assignment'] || [])].map(a => `${a.address}/${a.mask}`);
   const peers = Object.values(net).filter(s => s['.type'] === 'wireguard_wg0').length;
-  let hosts = {}; try { hosts = (await K.plugin('hosts')).hosts || {}; } catch (e) { /* plugin */ }
+  const hosts = hostsR.hosts || {};
   const leases = Object.entries(hosts).filter(([, h]) => h.lease);
   return `<div class="grid" style="margin-top:14px">
     <div class="card"><h4>Wi-Fi</h4><dl class="kv"><dt>2.4 GHz</dt><dd>${on('default_radio0') ? `${esc(w('default_radio0').ssid)} · ${band('radio0')} klientë` : '<span class="pill offp">Fikur</span>'}</dd>
@@ -163,6 +174,7 @@ async function statusMore() {
 }
 function clearPageTimers() {
   for (const k of ['__panelT', '__trafficT', '__dashT', '__kbClT', '__evT']) { if (window[k]) { clearInterval(window[k]); window[k] = null; } }
+  if (window.__upT) { clearTimeout(window.__upT); window.__upT = null; }
 }
 // the ports with their link and the VLANs each one carries (status page)
 // The device's back panel (drawn after the WR3000): 4 antennas, WAN + LAN1-3 with a light each, WPS, RESET, POWER.
@@ -266,10 +278,12 @@ async function portsSummary() {
     <div class="row"><button class="btn ghost" data-sub-go="vlan">Ndrysho VLAN-et dhe portat</button></div>`;
 }
 async function pStatus() {
-  const [info, ifs, hostsR, about, health, gVlan] = await Promise.all([
+  const [info, ifs, hostsR, about, health, gVlan, wl, net, iwDevsR] = await Promise.all([
     K.call('system', 'info'), K.call('network.interface', 'dump'),
     K.plugin('hosts').catch(() => ({})), K.plugin('about').catch(() => ({})),
-    K.plugin('health').catch(() => ({})), vlanGet().catch(() => null)
+    K.plugin('health').catch(() => ({})), vlanGet().catch(() => null),
+    K.get('wireless').catch(() => ({})), K.get('network').catch(() => ({})),
+    K.call('iwinfo', 'devices').catch(() => ({}))
   ]);
   const I = n => (ifs.interface || []).find(i => i.interface === n) || {};
   const wan = I('wan'), lan = I('lan');
@@ -329,17 +343,20 @@ async function pStatus() {
       }).join('');
     } catch (e) { body.innerHTML = `<p class="note">${esc(tr('Asnjë hyrje ende.'))}</p>`; }
   };
-  const paintUplink = async () => {
+  const paintUplink = async (fresh = false, attempt = 0) => {
     const el = document.querySelector('#upstrip'); if (!el) return;
+    if (window.__upT) { clearTimeout(window.__upT); window.__upT = null; }
     try {
-      const u = await K.plugin('uplinkPing');
+      const u = await K.plugin('uplinkPing', fresh ? { fresh: true } : {});
+      if (!document.querySelector('#upstrip')) return;
       const fmtP = (lbl, s) => {
-        if (!s || s.avg == null) return `<span class="upitem"><span class="pill bad">${esc(lbl)}: ${esc(tr('Shkëputur'))}</span></span>`;
+        if (!s || s.avg == null) return `<span class="upitem"><span class="pill ${u.pending ? 'offp' : 'bad'}">${esc(lbl)}: ${esc(tr(u.pending ? 'Po kontrollohet…' : 'Shkëputur'))}</span></span>`;
         const cls = s.loss > 0 || s.avg >= 80 ? 'warnp' : 'ok';
         return `<span class="upitem"><span class="pill ${cls}">${esc(lbl)}: ${s.avg.toFixed(1)} ms${s.jitter != null ? ` (±${s.jitter.toFixed(1)} ms)` : ''}</span></span>`;
       };
       el.innerHTML = `${u.gw ? fmtP(`Gateway (${u.gw})`, u.gwStats) : ''}${fmtP(`${tr('Interneti')} (1.1.1.1)`, u.inetStats)}<button class="btn ghost sm" type="button" id="upref">${esc(tr('Rifresko ping-un'))}</button>`;
-      const rb = document.querySelector('#upref'); if (rb) rb.onclick = paintUplink;
+      const rb = document.querySelector('#upref'); if (rb) rb.onclick = () => paintUplink(true, 0);
+      if (u.pending && attempt < 3) window.__upT = setTimeout(() => paintUplink(false, attempt + 1), 1300);
     } catch (e) { el.innerHTML = ''; }
   };
   const modeShort = { router: 'ROUTER', ap: 'AP MODE', ext: 'EXTENDER', wisp: 'WISP', client: 'CLIENT' }[mode] || mode.toUpperCase();
@@ -356,7 +373,7 @@ async function pStatus() {
     <dt>Lloji</dt><dd>${esc(wan.proto || '–')}</dd><dt>IP</dt><dd>${a4(wan) ? `${a4(wan).address}/${a4(wan).mask}` : '–'}</dd><dt>Gateway</dt><dd>${esc(gw(wan) || '–')}</dd>
     <dt>DNS</dt><dd>${esc((wan['dns-server'] || []).join(', ') || '–')}</dd></dl></div>` : ''}
   <div class="card"><h4>LAN</h4><dl class="kv"><dt>IP</dt><dd>${a4(lan) ? `${a4(lan).address}/${a4(lan).mask}` : '–'}</dd><dt>Pajisje të njohura</dt><dd>${window.__hostsCnt}</dd></dl></div></div>
-  ${await statusMore()}`;
+  ${await statusMore(ifs, hosts, wl, net, iwDevsR)}`;
   return { html, bind: () => {
     if (gVlan) panelPaintFromTick(initPorts);
     oledPaint({
@@ -396,11 +413,17 @@ async function pWireless() {
     return `<div class="card rfcard"><div class="row" style="justify-content:space-between"><b>${label} · ${esc(inf.ssid || (wlRaw[`default_radio${rIdx}`] || {}).ssid || '–')}</b><div class="row" style="gap:6px"><button class="btn ghost sm" type="button" data-wqr="${rIdx}">QR Code</button><span class="pill ${on ? 'ok' : 'offp'}">${on ? tr('Ndezur') : tr('Fikur')}</span></div></div>
       <div class="rfmeta"><span>${esc(chTxt)}</span><span>${esc(inf.htmode || (wlRaw[`radio${rIdx}`] || {}).htmode || '–')}</span><span>${inf.txpower != null ? `${inf.txpower} dBm` : 'Auto dBm'}</span>${sv.busyPct != null ? `<span class="${sv.busyPct >= 50 ? 'warn' : ''}">Airtime: ${sv.busyPct}%</span>` : ''}${inf.noise != null ? `<span>${esc(tr('Zhurma'))}: ${inf.noise} dBm</span>` : ''}<span>${nCli} ${esc(tr('Klientët Wi-Fi'))}</span></div></div>`;
   };
-  const liveStrip = `<div class="rfgrid">${await radioStat('2.4G', 'Wi-Fi 2.4G', 0)}${await radioStat('5G', 'Wi-Fi 5G', 1)}</div>`;
+  const [rs0, rs1, a, b, aAdv, bAdv] = await Promise.all([
+    radioStat('2.4G', 'Wi-Fi 2.4G', 0),
+    radioStat('5G', 'Wi-Fi 5G', 1),
+    uciForm(wifiFields(0, '2.4G', smart)),
+    uciForm(wifiFields(1, '5G', smart), { prefix: 'g', saveId: 'save2' }),
+    uciForm(wifiAdvFields(0, '2.4G', smart), { prefix: 'aa', noBtn: true }),
+    uciForm(wifiAdvFields(1, '5G', smart), { prefix: 'ba', noBtn: true })
+  ]);
+  const liveStrip = `<div class="rfgrid">${rs0}${rs1}</div>`;
   const r0 = wlRaw.default_radio0 || {};
   const roamOn = r0.ieee80211r === '1' && r0.ieee80211k === '1';
-  const a = await uciForm(wifiFields(0, '2.4G', smart)), b = await uciForm(wifiFields(1, '5G', smart), { prefix: 'g', saveId: 'save2' });
-  const aAdv = await uciForm(wifiAdvFields(0, '2.4G', smart), { prefix: 'aa', noBtn: true }), bAdv = await uciForm(wifiAdvFields(1, '5G', smart), { prefix: 'ba', noBtn: true });
   const normalizeWifiIface = async sName => {
     const w = await K.get('wireless'), s = w[sName] || {};
     if (s.encryption && s.encryption !== 'none' && (!s.key || s.key.length < 8)) throw new Error('Shkruaj fjalëkalimin Wi-Fi (8–63 shenja)');
@@ -888,14 +911,24 @@ async function run(fn, ok) {
   catch (e) { toast(e.message || String(e)); }
 }
 async function render() {
+  const seq = ++renderSeq;
   clearPageTimers();
   $('#tabs').innerHTML = tabsFor().map(([p, l]) => `<button class="tab" role="tab" aria-selected="${p === page}" data-p="${p}">${l}</button>`).join('');
   document.querySelectorAll('.tab').forEach(b => b.onclick = () => go(b.dataset.p));
   $('#modename').textContent = `Mënyra: ${MODES[mode]}`;
-  const m = $('#main'); m.innerHTML = '<p class="note">Duke lexuar…</p>';
-  m.classList.toggle('wide', sub === 'clients');
+  const m = $('#main'), bar = $('#topprog');
+  const slowT = setTimeout(() => {
+    if (seq !== renderSeq) return;
+    if (bar) bar.hidden = false;
+    m.classList.add('loading');
+  }, 150);
   try {
     const r = await pageFor(page, sub);
+    clearTimeout(slowT);
+    if (seq !== renderSeq) return;
+    if (bar) bar.hidden = true;
+    m.classList.remove('loading');
+    m.classList.toggle('wide', sub === 'clients');
     m.innerHTML = (sub ? back(page, (window.GROUP_OF || {})[sub]) : '') + r.html;
     m.querySelectorAll('[data-sub]').forEach(b => b.onclick = () => go(page, b.dataset.sub));
     m.querySelectorAll('[data-needmode]').forEach(b => b.onclick = () => toast(`Kjo faqe është vetëm në mënyrën ${MODES[b.dataset.needmode]}. Mënyra ndryshohet te Konfigurimi i shpejtë.`));
@@ -904,7 +937,14 @@ async function render() {
     m.querySelectorAll('input[type=checkbox]').forEach(c => c.addEventListener('change', () => { const s = c.parentElement.querySelector('span'); if (s) s.textContent = tr(c.checked ? 'Ndezur' : 'Fikur'); }));
     m.querySelectorAll('.pwtog').forEach(b => b.onclick = () => { const i = document.getElementById(b.dataset.pw); if (!i) return; i.type = i.type === 'password' ? 'text' : 'password'; b.textContent = tr(i.type === 'password' ? 'SHOW' : 'HIDE'); });
     if (r.bind) r.bind();
-  } catch (e) { m.innerHTML = `<div class="card"><p>S'u lexua: ${esc(e.message)}</p></div>`; }
+    if (pendingScrollTop) { pendingScrollTop = false; window.scrollTo(0, 0); }
+  } catch (e) {
+    clearTimeout(slowT);
+    if (seq !== renderSeq) return;
+    if (bar) bar.hidden = true;
+    m.classList.remove('loading');
+    m.innerHTML = `<div class="card"><p>S'u lexua: ${esc(e.message)}</p></div>`;
+  }
 }
 function applyTheme(t) {
   const dark = t === 'dark';

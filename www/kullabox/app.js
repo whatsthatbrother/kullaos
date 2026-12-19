@@ -117,14 +117,20 @@ function fieldValue(f, i, px = 'f') {
 }
 // a form bound to uci; save() stages and applies
 async function uciForm(fields, opts = {}) {
-  const vals = [];
-  for (const f of fields) {
-    if (!f.p) { vals.push(undefined); continue; }
+  const uniqueConfigs = [...new Set(fields.filter(f => f.p).map(f => parsePath(f.p).config))];
+  const cfgs = Object.fromEntries(await Promise.all(uniqueConfigs.map(async c => [c, await K.get(c).catch(() => ({}))])));
+  const vals = fields.map(f => {
+    if (!f.p) return undefined;
     const { config, section, option } = parsePath(f.p);
-    const sec = await resolveSection(config, section);
-    const s = sec ? await K.get(config, sec).catch(() => ({})) : {};
-    vals.push(s[option]);
-  }
+    const all = cfgs[config] || {};
+    let sec = section;
+    const m = /^@([\w-]+)\[(\d+)\]$/.exec(section);
+    if (m) {
+      const list = Object.values(all).filter(s => s['.type'] === m[1]).sort((a, b) => a['.index'] - b['.index']);
+      sec = list[+m[2]] ? list[+m[2]]['.name'] : null;
+    }
+    return (sec && all[sec]) ? all[sec][option] : undefined;
+  });
   const px = opts.prefix || 'f';
   const html = `<div class="form">${fields.map((f, i) => `<label for="${px}${i}">${f.l}</label><div>${f.p ? fieldHTML(f, vals[i], i, px) : f.html || ''}${f.help ? `<div class="note">${f.help}</div>` : ''}</div>`).join('')}
     ${opts.noBtn ? '' : `<span></span><div class="row"><button class="btn" id="${opts.saveId || 'save'}">${opts.btn || 'Ruaj dhe zbato'}</button></div>`}</div>`;

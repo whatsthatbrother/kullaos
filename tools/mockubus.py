@@ -188,7 +188,7 @@ def call(sid, obj, method, p):
         return [0, {"AA:BB:CC:00:00:01": {"ipaddrs": ["192.168.1.100"], "name": "device-1"}, "AA:BB:CC:00:00:02": {"ipaddrs": ["192.168.1.101"]}}]
     if obj == "kullabox":
         if method == "about":
-            return [0, {"version": "KullaOS 2.4", "base": "25.12.6"}]
+            return [0, {"version": "KullaOS 2.5", "base": "25.12.6"}]
         if method == "hosts":
             return [0, {"hosts": {"aa:bb:cc:00:00:01": {"ip": "192.168.1.100", "name": "device-1"}, "aa:bb:cc:00:00:02": {"ip": "192.168.1.101", "name": ""}}}]
         if method == "setPassword":
@@ -207,9 +207,9 @@ def call(sid, obj, method, p):
         if method == "health":
             return [0, {"cpu": 52.3, "wifi": [{"band": "2.4 GHz", "temp": 47.0}, {"band": "5 GHz", "temp": 58.0}], "storage": {"total": 81920, "used": 2310}, "conntrack": {"count": 214, "max": 15360}}]
         if method == "changelog":
-            return [0, {"releases": [{"name": "KullaOS 2.4", "date": "2026-12-14", "notes": "KullaOS 2.4 — Reliable state-enforcing Wi-Fi Schedule, CET/CEST default timezone, live router clock diagnostics, and Dual Chassis OLED HUD."}]}]
+            return [0, {"releases": [{"name": "KullaOS 2.5", "date": "2026-12-19", "notes": "KullaOS 2.5 — Instant Wi-Fi Clients loading, non-blocking background uplink ping cache, batched UCI form reads, and flicker-free page transitions."}]}]
         if method == "updateCheck":
-            return [0, {"current": "KullaOS 2.4", "latest": "KullaOS 2.4", "notes": "All systems nominal"}]
+            return [0, {"current": "KullaOS 2.5", "latest": "KullaOS 2.5", "notes": "All systems nominal"}]
         if method == "updateDiag":
             return [0, {"api.github.com": "ok", "example.com": "ok", "http 1.1.1.1": "ok"}]
         if method == "updateDownload":
@@ -260,7 +260,7 @@ def call(sid, obj, method, p):
                 "lan3": {"up": False, "speed": "", "rx": 0, "tx": 0, "rxErr": 0, "txErr": 0}
             }}]
         if method == "uplinkPing":
-            return [0, {"gw": "192.168.88.1", "gwStats": {"loss": 0, "avg": 0.4, "jitter": 0.1}, "inetStats": {"loss": 0, "avg": 11.8, "jitter": 0.6}}]
+            return [0, {"gw": "192.168.88.1", "gwStats": {"loss": 0, "avg": 0.4, "jitter": 0.1}, "inetStats": {"loss": 0, "avg": 11.8, "jitter": 0.6}, "pending": False}]
         if method == "wgStatus":
             return [0, {"now": int(time.time()), "peers": []}]
         if method == "conntrack":

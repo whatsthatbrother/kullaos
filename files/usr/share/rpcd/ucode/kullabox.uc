@@ -104,7 +104,9 @@ const methods = {
 				}
 			}
 			// Wi-Fi clients seen on the bridge (AP mode: their IPs come from their own traffic)
-			for (let l in split(sh('nft list set bridge kb_seen seen 2>/dev/null').output, ',')) {
+			const seenR = sh('nft list set bridge kb_seen seen 2>/dev/null');
+			if (seenR.code != 0) sh('nft -f /etc/kb-seen.nft >/dev/null 2>&1');
+			for (let l in split(seenR.output || '', ',')) {
 				const m = match(l, /([0-9a-f]{2}(:[0-9a-f]{2}){5}) \. ([0-9.]+)/);
 				if (m && !match(m[3], /^169\.254\./)) { const k = lc(m[1]); out[k] = out[k] || { name: '' }; if (!out[k].ip) out[k].ip = m[3]; }
 			}
@@ -496,13 +498,16 @@ const methods = {
 			return { ports: ports };
 		}
 	},
-	// Gateway + Internet ping & jitter (works in AP and Router modes)
+	// Gateway + Internet ping & jitter (non-blocking cache refreshed in background)
 	uplinkPing: {
-		call: function() {
-			const gw = trim(sh("ip route show default 2>/dev/null | awk '{print $3; exit}'").output);
-			const pingTarget = host => {
-				if (!match(host || '', /^[0-9.]+$/)) return null;
-				const out = sh(`/bin/ping -c 3 -W 1 -q ${q(host)} 2>&1`).output;
+		args: { fresh: false },
+		call: function(req) {
+			const fresh = req.args.fresh === true || req.args.fresh === 1 || req.args.fresh === '1' || req.args.fresh === 'true';
+			const upNow = int(+(split(trim(readfile('/proc/uptime') || '0 0'), /\s+/)[0]) || 0);
+			const lastUp = int(+(trim(readfile('/tmp/kb-up.ts') || '0')) || 0);
+			const lockUp = int(+(trim(readfile('/tmp/kb-up.lock') || '0')) || 0);
+			const parsePing = out => {
+				if (!trim(out || '')) return null;
 				const lm = match(out, /(\d+)% packet loss/);
 				const rm = match(out, /min\/avg\/max = ([0-9.]+)\/([0-9.]+)\/([0-9.]+)/);
 				return {
@@ -511,7 +516,18 @@ const methods = {
 					jitter: rm ? ((+rm[3]) - (+rm[1])) / 2 : null
 				};
 			};
-			return { gw: gw, gwStats: match(gw, /^(\d+\.){3}\d+$/) ? pingTarget(gw) : null, inetStats: pingTarget('1.1.1.1') };
+			const gw = trim(readfile('/tmp/kb-up-gw.ip') || '');
+			const gwStats = match(gw, /^(\d+\.){3}\d+$/) ? parsePing(readfile('/tmp/kb-up-gw') || '') : null;
+			const inetStats = parsePing(readfile('/tmp/kb-up-in') || '');
+			let pending = false;
+			if (fresh || !lastUp || (upNow - lastUp) > 30) {
+				const lockAge = upNow - lockUp;
+				if (!lockUp || lockAge > 10 || lockAge < 0) {
+					sh(`(cut -d. -f1 /proc/uptime > /tmp/kb-up.lock; GW=$(ip route show default 2>/dev/null | awk '{print $3; exit}'); printf '%s' "$GW" > /tmp/kb-up-gw.ip; case "$GW" in *.*.*.*) /bin/ping -c 2 -W 1 -q "$GW" > /tmp/kb-up-gw.tmp 2>&1 & ;; esac; /bin/ping -c 2 -W 1 -q 1.1.1.1 > /tmp/kb-up-in.tmp 2>&1 & wait; [ -f /tmp/kb-up-gw.tmp ] && mv /tmp/kb-up-gw.tmp /tmp/kb-up-gw; [ -f /tmp/kb-up-in.tmp ] && mv /tmp/kb-up-in.tmp /tmp/kb-up-in; cut -d. -f1 /proc/uptime > /tmp/kb-up.ts; rm -f /tmp/kb-up.lock) >/dev/null 2>&1 </dev/null &`);
+				}
+				pending = true;
+			}
+			return { gw: gw, gwStats: gwStats, inetStats: inetStats, pending: pending };
 		}
 	},
 	// Live WireGuard peer handshake and transfer telemetry
