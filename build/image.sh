@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the OpenWrt 25.12.6 image for the Cudy WR3000 v1 with the KullaBox UI (official kernel and packages).
+# Builds the OpenWrt 25.12.7 image for the Cudy WR3000 v1 with the KullaBox UI (official kernel and packages).
 set -e
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 SRC="${SRC:-$(cd "$(dirname "$0")/.." && pwd)}"

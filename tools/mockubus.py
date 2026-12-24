@@ -136,8 +136,8 @@ def call(sid, obj, method, p):
         r = uci(method, p)
         return [r] if isinstance(r, int) else [0, r]
     if obj == "system" and method == "board":
-        return [0, {"model": "Cudy WR3000 v1", "board_name": "cudy,wr3000-v1", "kernel": "6.12.112", "hostname": "OpenWrt",
-                    "release": {"distribution": "OpenWrt", "version": "25.12.6", "description": "OpenWrt 25.12.6"}}]
+        return [0, {"model": "Cudy WR3000 v1", "board_name": "cudy,wr3000-v1", "kernel": "6.12.122", "hostname": "OpenWrt",
+                    "release": {"distribution": "OpenWrt", "version": "25.12.7", "description": "OpenWrt 25.12.7"}}]
     if obj == "system" and method == "info":
         return [0, {"uptime": 273600, "load": [12000, 9000, 8000], "memory": {"total": 249937920, "available": 172000000}}]
     if obj == "system" and method == "reboot":
@@ -188,7 +188,7 @@ def call(sid, obj, method, p):
         return [0, {"AA:BB:CC:00:00:01": {"ipaddrs": ["192.168.1.100"], "name": "device-1"}, "AA:BB:CC:00:00:02": {"ipaddrs": ["192.168.1.101"]}}]
     if obj == "kullabox":
         if method == "about":
-            return [0, {"version": "KullaOS 2.5", "base": "25.12.6"}]
+            return [0, {"version": "KullaOS 2.6", "base": "25.12.7"}]
         if method == "hosts":
             return [0, {"hosts": {"aa:bb:cc:00:00:01": {"ip": "192.168.1.100", "name": "device-1"}, "aa:bb:cc:00:00:02": {"ip": "192.168.1.101", "name": ""}}}]
         if method == "setPassword":
@@ -207,9 +207,9 @@ def call(sid, obj, method, p):
         if method == "health":
             return [0, {"cpu": 52.3, "wifi": [{"band": "2.4 GHz", "temp": 47.0}, {"band": "5 GHz", "temp": 58.0}], "storage": {"total": 81920, "used": 2310}, "conntrack": {"count": 214, "max": 15360}}]
         if method == "changelog":
-            return [0, {"releases": [{"name": "KullaOS 2.5", "date": "2026-12-19", "notes": "KullaOS 2.5 — Instant Wi-Fi Clients loading, non-blocking background uplink ping cache, batched UCI form reads, and flicker-free page transitions."}]}]
+            return [0, {"releases": [{"name": "KullaOS 2.6", "date": "2026-12-24", "notes": "KullaOS 2.6 — Upgraded to Linux 6.12.122 kernel and updated system base, keeping instant Wi-Fi Clients loading, flicker-free navigation, Dual OLED HUD, and MediaTek WED offload."}]}]
         if method == "updateCheck":
-            return [0, {"current": "KullaOS 2.5", "latest": "KullaOS 2.5", "notes": "All systems nominal"}]
+            return [0, {"current": "KullaOS 2.6", "latest": "KullaOS 2.6", "notes": "All systems nominal"}]
         if method == "updateDiag":
             return [0, {"api.github.com": "ok", "example.com": "ok", "http 1.1.1.1": "ok"}]
         if method == "updateDownload":
