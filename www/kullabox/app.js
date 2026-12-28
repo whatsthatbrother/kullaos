@@ -62,7 +62,7 @@ const OUI_MAP = {
   '001D0F': 'TP-Link', '14CC20': 'TP-Link', '50C7BF': 'TP-Link', '60E327': 'TP-Link', '98DAC4': 'TP-Link', 'B04E26': 'TP-Link', 'C025E9': 'TP-Link', 'E8DE27': 'TP-Link',
   '24A43C': 'Ubiquiti', '44D9E7': 'Ubiquiti', '687251': 'Ubiquiti', '7483C2': 'Ubiquiti', '802AA8': 'Ubiquiti', 'B4FBE4': 'Ubiquiti', 'F09FC2': 'Ubiquiti',
   '000C42': 'MikroTik', '488F5A': 'MikroTik', '64D154': 'MikroTik', '744D28': 'MikroTik', 'B869F4': 'MikroTik', 'CC2DE0': 'MikroTik', 'D401C3': 'MikroTik', 'E48D8C': 'MikroTik',
-  'C83A35': 'Tenda/Cudy', 'D83214': 'Tenda/Cudy', 'E865D4': 'Cudy',
+  'C83A35': 'Tenda/Cudy', 'D83214': 'Tenda/Cudy', 'E865D4': 'Cudy', '6C1FF7': 'Ugreen',
   '001882': 'Huawei', '00259E': 'Huawei', '04F938': 'Huawei', '20A680': 'Huawei', '4846FB': 'Huawei', '70723C': 'Huawei', '8828B3': 'Huawei', 'AC853D': 'Huawei', 'E0247F': 'Huawei',
   '94652D': 'OnePlus', 'A091C8': 'OnePlus', 'C0EEFB': 'OnePlus', '000A28': 'Motorola', '1C56FE': 'Motorola', '84100D': 'Motorola', 'E89120': 'Motorola',
   '001D0D': 'Sony', '0024BE': 'Sony', '280DFC': 'Sony', '709E29': 'Sony', 'FC0FE6': 'Sony', '001B7A': 'Nintendo', '34AF2C': 'Nintendo', '7CBB8A': 'Nintendo', '98B6E9': 'Nintendo', 'E84ECE': 'Nintendo',

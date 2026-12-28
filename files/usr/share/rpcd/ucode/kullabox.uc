@@ -690,7 +690,7 @@ const methods = {
 			};
 		}
 	},
-	// 802.11v BSS Transition Management client steering (e.g. Sticky 2.4G -> 5G)
+	// 802.11v BSS Transition Management client steering with packed Neighbor Report + 15s steer-ban fallback
 	steerClient: {
 		args: { dev: '', mac: '' },
 		call: function(req) {
@@ -698,13 +698,25 @@ const methods = {
 			if (!match(dev, /^phy[01]-ap\d+$/) || !match(mac, /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/))
 				return { result: false, error: 'invalid device or mac' };
 			const targetPhy = substr(dev, 0, 4) == 'phy0' ? 'phy1' : 'phy0';
-			const tgtDev = trim(sh(`ls /sys/class/net 2>/dev/null | grep '^${targetPhy}-ap' | head -1`).output);
-			const bssid = tgtDev ? lc(trim(readfile(`/sys/class/net/${tgtDev}/address`) || '')) : '';
-			const cmd = bssid
-				? `ubus call hostapd.${dev} bss_transition_request '{"addr":"${mac}","abridged":true,"disassociation_imminent":false,"valid_int":100,"neighbors":["${bssid}"]}' 2>&1`
-				: `ubus call hostapd.${dev} bss_transition_request '{"addr":"${mac}","abridged":true,"disassociation_imminent":false,"valid_int":100}' 2>&1`;
-			const r = sh(cmd);
-			return { result: r.code == 0, output: trim(r.output) };
+			const suffix = substr(dev, 4);
+			let tgtDev = stat(`/sys/class/net/${targetPhy}${suffix}`) ? `${targetPhy}${suffix}` : '';
+			if (!tgtDev) tgtDev = trim(sh(`ls /sys/class/net 2>/dev/null | grep '^${targetPhy}-ap' | head -1`).output);
+			let nr = '';
+			if (tgtDev) {
+				try {
+					const j = json(sh(`ubus call hostapd.${tgtDev} rrm_nr_get_own 2>/dev/null`).output || '{}');
+					if (j && j.value && length(j.value) >= 3 && match(j.value[2], /^[0-9a-fA-F]{26,}$/))
+						nr = j.value[2];
+				} catch (e) {}
+			}
+			const payload = nr
+				? `{"addr":"${mac}","abridged":true,"disassociation_imminent":true,"disassociation_timer":20,"validity_period":100,"neighbors":["${nr}"]}`
+				: `{"addr":"${mac}","abridged":true,"disassociation_imminent":true,"disassociation_timer":20,"validity_period":100}`;
+			const r = sh(`ubus call hostapd.${dev} bss_transition_request '${payload}' 2>&1`);
+			if (r.code == 0) return { result: true, method: 'btm', neighbor: nr != '', output: trim(r.output) };
+			const fb = sh(`ubus call hostapd.${dev} del_client '{"addr":"${mac}","reason":5,"deauth":true,"ban_time":15000}' 2>&1`);
+			if (fb.code == 0) return { result: true, method: 'deauth_ban', output: '802.11v unavailable; sent 15s steer ban on ' + dev };
+			return { result: false, output: trim(r.output) || trim(fb.output) };
 		}
 	},
 	// 24h Top Talkers tracked in /tmp RAM (zero flash writes)

@@ -188,7 +188,7 @@ def call(sid, obj, method, p):
         return [0, {"AA:BB:CC:00:00:01": {"ipaddrs": ["192.168.1.100"], "name": "device-1"}, "AA:BB:CC:00:00:02": {"ipaddrs": ["192.168.1.101"]}}]
     if obj == "kullabox":
         if method == "about":
-            return [0, {"version": "KullaOS 2.6", "base": "25.12.7"}]
+            return [0, {"version": "KullaOS 2.7", "base": "25.12.7"}]
         if method == "hosts":
             return [0, {"hosts": {"aa:bb:cc:00:00:01": {"ip": "192.168.1.100", "name": "device-1"}, "aa:bb:cc:00:00:02": {"ip": "192.168.1.101", "name": ""}}}]
         if method == "setPassword":
@@ -207,9 +207,9 @@ def call(sid, obj, method, p):
         if method == "health":
             return [0, {"cpu": 52.3, "wifi": [{"band": "2.4 GHz", "temp": 47.0}, {"band": "5 GHz", "temp": 58.0}], "storage": {"total": 81920, "used": 2310}, "conntrack": {"count": 214, "max": 15360}}]
         if method == "changelog":
-            return [0, {"releases": [{"name": "KullaOS 2.6", "date": "2026-12-24", "notes": "KullaOS 2.6 — Upgraded to Linux 6.12.122 kernel and updated system base, keeping instant Wi-Fi Clients loading, flicker-free navigation, Dual OLED HUD, and MediaTek WED offload."}]}]
+            return [0, {"releases": [{"name": "KullaOS 2.7", "date": "2026-12-28", "notes": "KullaOS 2.7 — Fixed 802.11v band steering with packed Neighbor Reports & automatic fallback, plus per-device 5G Only lock in Wi-Fi Clients."}]}]
         if method == "updateCheck":
-            return [0, {"current": "KullaOS 2.6", "latest": "KullaOS 2.6", "notes": "All systems nominal"}]
+            return [0, {"current": "KullaOS 2.7", "latest": "KullaOS 2.7", "notes": "All systems nominal"}]
         if method == "updateDiag":
             return [0, {"api.github.com": "ok", "example.com": "ok", "http 1.1.1.1": "ok"}]
         if method == "updateDownload":
@@ -293,7 +293,7 @@ def call(sid, obj, method, p):
                 "sys": {"cpu": 52.3, "w2": 47.0, "w5": 58.0, "load": "0.18", "uptime": 223680, "ramPct": 24, "ctCount": 214, "ctMax": 32768}
             }]
         if method == "steerClient":
-            return [0, {"result": True, "output": ""}]
+            return [0, {"result": True, "method": "btm", "neighbor": True, "output": ""}]
         if method == "topTalkers":
             return [0, {"since": int(time.time()) - 3600, "items": [
                 {"mac": "aa:bb:cc:00:00:01", "band": "5 GHz", "rx": 1073741824, "tx": 52428800, "total": 1126170624},

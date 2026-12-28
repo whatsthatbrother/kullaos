@@ -453,7 +453,12 @@ const FEAT = {
       return Object.entries(cl).map(([mac, c]) => ({ dev: d, mac: mac.toLowerCase(), c, ssid, band: d.startsWith('phy0') ? '2.4 GHz' : '5 GHz' }));
     }));
     const rows = perDev.flat();
-    const blocked = [...new Set(Object.values(wl).filter(s => s && s['.type'] === 'wifi-iface' && s.mode === 'ap' && s.macfilter === 'deny').flatMap(s => asList(s.maclist).map(m => m.toLowerCase())))];
+    const apSecs = Object.values(wl).filter(s => s && s['.type'] === 'wifi-iface' && (s.mode === 'ap' || !s.mode));
+    const r0Denied = new Set(apSecs.filter(s => s.device === 'radio0' && s.macfilter === 'deny').flatMap(s => asList(s.maclist).map(m => m.toLowerCase())));
+    const r1Denied = new Set(apSecs.filter(s => s.device === 'radio1' && s.macfilter === 'deny').flatMap(s => asList(s.maclist).map(m => m.toLowerCase())));
+    const blocked = [...r1Denied];
+    const only5g = [...r0Denied].filter(m => !r1Denied.has(m));
+    const only5gSet = new Set(only5g);
     const mb = b => b >= 1073741824 ? `${(b / 1073741824).toFixed(2)} GB` : b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.round(b / 1024)} KB`;
     const dur = s => s >= 86400 ? `${Math.floor(s / 86400)}d ${Math.floor(s % 86400 / 3600)}h` : s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m` : `${Math.floor(s / 60)}m ${s % 60}s`;
     const std = c => c.he ? 'Wi-Fi 6' : c.vht ? 'Wi-Fi 5' : c.ht ? 'Wi-Fi 4' : 'Wi-Fi';
@@ -474,10 +479,10 @@ const FEAT = {
       window.__kbRates[r.mac] = { t: nowInit, tx, rx };
     }
     return { html: `<h2>Klientët Wi-Fi <span class="pill ok cl-count">${rows.length}</span></h2><div class="card clcard"><div class="scroll"><table class="ctable"><thead><tr><th>Emri</th><th>Prodhuesi</th><th>Lidhja</th><th>Adresa IP</th><th>Rrjeti Wi-Fi</th><th>Përvoja</th><th>Shkarkim</th><th>Ngarkim</th><th>Përdorimi</th><th>Lidhur prej</th><th></th></tr></thead><tbody>
-      ${rows.length ? rows.map(r => { const h = hosts[r.mac] || {}; const dn = names[macKey(r.mac)] || h.name || ''; const c = r.c; const e = exp(c.signal); const ir = initRates[r.mac]; const sticky = r.band === '2.4 GHz' && (c.vht || c.he) && (c.signal || -99) >= -68; const weak = c.signal && c.signal < -78; return `<tr data-mac="${r.mac}">
+      ${rows.length ? rows.map(r => { const h = hosts[r.mac] || {}; const dn = names[macKey(r.mac)] || h.name || ''; const c = r.c; const e = exp(c.signal); const ir = initRates[r.mac]; const sticky = r.band === '2.4 GHz' && (c.vht || c.he) && (c.signal || -99) >= -68; const weak = c.signal && c.signal < -78; const l5 = only5gSet.has(r.mac); return `<tr data-mac="${r.mac}">
         <td><div class="cl-name"><span class="cl-dot"></span><span class="cl-ic">${devIcon}</span><div><b>${esc(dn || 'Pa emër')}</b><small>${esc(r.mac)}</small></div></div></td>
         <td class="note">${esc(macVendor(r.mac))}</td>
-        <td>${r.band}, ${std(c)}${c.rate && (c.rate.tx || c.rate.rx) ? `<br><small class="note">${Math.round((c.rate.tx || 0) / 1000)}/${Math.round((c.rate.rx || 0) / 1000)} Mbps</small>` : ''}${sticky ? ` <span class="pill warnp">${esc(tr('Sticky 2.4G'))}</span>` : weak ? ` <span class="pill bad">${esc(tr('Sinjal i dobët'))}</span>` : ''}</td>
+        <td>${r.band}, ${std(c)}${c.rate && (c.rate.tx || c.rate.rx) ? `<br><small class="note">${Math.round((c.rate.tx || 0) / 1000)}/${Math.round((c.rate.rx || 0) / 1000)} Mbps</small>` : ''}${l5 ? ` <span class="pill ok">${esc(tr('Vetëm 5G'))}</span>` : ''}${sticky ? ` <span class="pill warnp">${esc(tr('Sticky 2.4G'))}</span>` : weak ? ` <span class="pill bad">${esc(tr('Sinjal i dobët'))}</span>` : ''}</td>
         <td>${esc(h.ip || '–')}</td>
         <td>${esc(r.ssid || '–')}</td>
         <td>${e == null ? '–' : `<span class="cl-exp ${expCls(e)}">${e}%</span><small class="note"> ${c.signal} dBm</small>`}</td>
@@ -485,10 +490,11 @@ const FEAT = {
         <td class="cl-up"><span class="cl-arrow upa">↑</span> <span>${ir ? ir.up : '–'}</span></td>
         <td class="cl-use">${c.bytes ? mb((c.bytes.tx || 0) + (c.bytes.rx || 0)) : '–'}</td>
         <td class="cl-time">${c.connected_time ? dur(c.connected_time) : '–'}</td>
-        <td><div class="cl-act"><button class="btn ghost sm" data-ren="${r.mac}" data-cur="${esc(dn)}">Riemërto</button>${h.ip ? `<button class="btn ghost sm" data-pin="${r.mac}|${esc(h.ip)}|${esc(dn)}">Fikso IP</button>` : ''}${r.band === '2.4 GHz' && (c.vht || c.he) ? `<button class="btn ghost sm" data-steer="${r.dev}|${r.mac}">${esc(tr('Kalo në 5G'))}</button>` : ''}<button class="btn ghost sm" data-kick="${r.dev}|${r.mac}" title="${esc(tr('Shkëputet dhe lidhet përsëri'))}">Rilidhe</button><button class="btn ghost sm danger" data-block="${r.mac}" title="${esc(tr("S'lidhet më derisa ta zhbllokosh"))}">Blloko</button><button class="btn ghost sm" data-forget="${r.dev}|${r.mac}" title="${esc(tr('Fshin gjithçka që KullaOS di për këtë pajisje'))}">Harroje</button></div></td></tr>`; }).join('')
+        <td><div class="cl-act"><button class="btn ghost sm" data-ren="${r.mac}" data-cur="${esc(dn)}">Riemërto</button>${h.ip ? `<button class="btn ghost sm" data-pin="${r.mac}|${esc(h.ip)}|${esc(dn)}">Fikso IP</button>` : ''}${r.band === '2.4 GHz' ? `<button class="btn ghost sm" data-steer="${r.dev}|${r.mac}">${esc(tr('Kalo në 5G'))}</button>` : ''}<button class="btn ghost sm" data-only5g="${r.mac}|${l5 ? '0' : '1'}|${r.dev}" title="${esc(tr('Bllokon 2.4 GHz për këtë pajisje që të lidhet vetëm me 5 GHz'))}">${esc(tr(l5 ? 'Lejo 2.4G' : 'Vetëm 5G'))}</button><button class="btn ghost sm" data-kick="${r.dev}|${r.mac}" title="${esc(tr('Shkëputet dhe lidhet përsëri'))}">Rilidhe</button><button class="btn ghost sm danger" data-block="${r.mac}" title="${esc(tr("S'lidhet më derisa ta zhbllokosh"))}">Blloko</button><button class="btn ghost sm" data-forget="${r.dev}|${r.mac}" title="${esc(tr('Fshin gjithçka që KullaOS di për këtë pajisje'))}">Harroje</button></div></td></tr>`; }).join('')
       : '<tr><td colspan="11" class="note">Asnjë klient Wi-Fi i lidhur.</td></tr>'}</tbody></table></div>
       <p class="note" style="margin-top:8px">Shkarkimi dhe ngarkimi tregojnë shpejtësinë e tanishme dhe rifreskohen çdo 5 sekonda.</p>
       ${rows.length && rows.every(r => !(hosts[r.mac] || {}).ip) ? `<details id="seendiag" style="margin-top:12px"><summary class="note">IP-të s'shihen ende: diagnoza</summary><pre id="seendiagpre">…</pre></details>` : ''}
+      ${only5g.length ? `<h4 style="margin-top:18px">${esc(tr('Të kyçur në 5 GHz (Vetëm 5G)'))}</h4><div class="scroll"><table><tr><th>MAC</th><th>Pajisja</th><th></th></tr>${only5g.map(m => `<tr><td>${esc(m)}</td><td>${esc(names[macKey(m)] || (hosts[m] || {}).name || '–')}</td><td><button class="btn ghost" data-only5g="${esc(m)}|0|">${esc(tr('Lejo 2.4G'))}</button></td></tr>`).join('')}</table></div>` : ''}
       <h4 style="margin-top:18px">Të bllokuarit</h4>${blocked.length ? `<div class="scroll"><table><tr><th>MAC</th><th>Pajisja</th><th></th></tr>${blocked.map(m => `<tr><td>${esc(m)}</td><td>${esc(names[macKey(m)] || (hosts[m] || {}).name || '–')}</td><td><button class="btn ghost" data-unblock="${esc(m)}">Zhblloko</button></td></tr>`).join('')}</table></div>` : '<p class="note">Asnjë pajisje e bllokuar.</p>'}
       <div class="row" style="margin-top:12px"><input id="bm" placeholder="aa:bb:cc:dd:ee:ff" style="max-width:220px"><button class="btn ghost" id="badd">Blloko MAC</button><button class="btn ghost" id="cref">Rifresko</button></div></div>`,
       bind: () => {
@@ -520,7 +526,41 @@ const FEAT = {
           const [m, ip, nm] = b.dataset.pin.split('|');
           run(() => pinStaticIp(m, ip, nm), 'IP statike u fiksua');
         });
-        document.querySelectorAll('[data-steer]').forEach(b => b.onclick = () => run(async () => { const [d, m] = b.dataset.steer.split('|'); const r = await K.plugin('steerClient', { dev: d, mac: m }); if (!r.result) throw new Error(r.output || 'Steering failed'); }, 'Kërkesa 802.11v u dërgua'));
+        document.querySelectorAll('[data-steer]').forEach(b => b.onclick = () => run(async () => {
+          const [d, m] = b.dataset.steer.split('|');
+          const r = await K.plugin('steerClient', { dev: d, mac: m });
+          if (!r.result) throw new Error(r.output || 'Steering failed');
+          toast(tr(r.method === 'deauth_ban' ? 'U dërgua kalimi i detyruar në 5 GHz (15 s)' : 'Kërkesa 802.11v u dërgua'));
+          setTimeout(() => { if (document.querySelector('.ctable')) render(); }, 1500);
+        }, null));
+        document.querySelectorAll('[data-only5g]').forEach(b => b.onclick = () => {
+          const [mac, onStr, dev] = b.dataset.only5g.split('|');
+          const on = onStr === '1';
+          run(async () => {
+            const mc = mac.toLowerCase(), w = await K.get('wireless');
+            for (const s of Object.keys(w).filter(k => w[k]['.type'] === 'wifi-iface' && (w[k].mode === 'ap' || !w[k].mode))) {
+              if (w[s].device === 'radio0') {
+                const l = asList(w[s].maclist).filter(x => x.toLowerCase() !== mc);
+                if (on) l.push(mc);
+                if (l.length) await K.set('wireless', s, { macfilter: 'deny', maclist: l });
+                else { await K.del('wireless', s, 'macfilter').catch(() => {}); await K.del('wireless', s, 'maclist').catch(() => {}); }
+              } else if (on && w[s].device === 'radio1' && w[s].macfilter === 'deny') {
+                const l = asList(w[s].maclist);
+                if (l.some(x => x.toLowerCase() === mc)) {
+                  const n = l.filter(x => x.toLowerCase() !== mc);
+                  if (n.length) await K.set('wireless', s, { maclist: n });
+                  else { await K.del('wireless', s, 'macfilter').catch(() => {}); await K.del('wireless', s, 'maclist').catch(() => {}); }
+                }
+              }
+            }
+            await K.apply();
+            if (on) {
+              const phy0Devs = devs.filter(d => d.startsWith('phy0'));
+              if (dev && dev.startsWith('phy0') && !phy0Devs.includes(dev)) phy0Devs.push(dev);
+              for (const d of phy0Devs) await K.call(`hostapd.${d}`, 'del_client', { addr: mc, reason: 5, deauth: true, ban_time: 15000 }).catch(() => {});
+            }
+          }, on ? 'Pajisja u kyç vetëm në 5 GHz' : 'U lejua përsëri 2.4 GHz');
+        });
         document.querySelectorAll('[data-kick]').forEach(b => b.onclick = () => run(async () => { const [d, m] = b.dataset.kick.split('|'); await K.call(`hostapd.${d}`, 'del_client', { addr: m, reason: 5, deauth: true, ban_time: 0 }); }, 'Klienti u shkëput (mund të lidhet përsëri)'));
         document.querySelectorAll('[data-block]').forEach(b => b.onclick = () => run(async () => { await setBlock(b.dataset.block, true); for (const d of devs) await K.call(`hostapd.${d}`, 'del_client', { addr: b.dataset.block, reason: 5, deauth: true, ban_time: 0 }).catch(() => {}); }, 'Pajisja u bllokua'));
         // Forget: everything KullaBox keeps about the device (block list, fixed address, learned IP, speed history), then a reconnect
